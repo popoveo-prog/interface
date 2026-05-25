@@ -1,0 +1,92 @@
+﻿// Файлы указаний помогают среде IDE Visual Studio интерпретировать идентификаторы Visual C++
+// (например, имена функций и макросов).
+// Дополнительные сведения: https://go.microsoft.com/fwlink/?linkid=865984
+
+#define VPROP(type, name) protected: type _##name; public: virtual type name() const { return _##name; } virtual void name(type param) { _##name = param; }
+#define VPROPD(type, name, value) protected: type _##name = value; public: virtual type name() const { return _##name; } virtual void name(type param) { _##name = param; }
+#define VPROPC(type, name) protected: type _##name; public: virtual type name() const { return _##name; } virtual void name(type param) { if (_##name != param) { _##name = param; changed(); } }
+#define VPROPCD(type, name, value) protected: type _##name = value; public: virtual type name() const { return _##name; } virtual void name(type param) { if (_##name != param) { _##name = param; changed(); } }
+#define FPROP(name, index) public: virtual bool name() const { return flags()->get(index); } virtual void name(bool param) { flags()->set(index, param); }
+#define FPROPC(name, index) public:	virtual bool name() const { return flags()->get(index); } virtual void name(bool param) { if (flags()->get(index) != param) { flags()->set(index, param); changed(); } }
+#define LINKP(link, type, name, obj) public: virtual type name() { return obj::name(); } virtual void name(type name) { link->name(name); obj::name(name); }
+#define CLINKP(link, type, name, obj) public: virtual type name() const { return obj::name(); }	virtual void name(type name) { link->name(name); obj::name(name); }
+#define VPROPL(type, name) protected: type _##name; public: virtual type name() const { return _##name; } virtual void name(type param) { tagSet(&_##name, param); }
+#define VPROPLD(type, name, value) protected: type _##name = value; public:	virtual type name() const { return _##name; } virtual void name(type param) { tagSet(&_##name, param); }
+#define VPROPLC(type, name) protected: type _##name; public: virtual type name() const { return _##name; } virtual void name(type param) { if (_##name != param) { tagSet(&_##name, param); changed(); } }
+#define VPROPLCD(type, name, value) protected: type _##name = value; public: virtual type name() const { return _##name; } virtual void name(type param) { if (_##name != param) { tagSet(&_##name, param); changed(); } }
+
+#define CMP1GL(a, b) (*(char*)&(a) > *(char*)&(b) ? 1 : -1)
+#define CMP2GL(a, b) (*(Uint16*)&(a) > *(Uint16*)&(b) ? 1 : -1)
+#define CMP4GL(a, b) (*(Uint32*)&(a) > *(Uint32*)&(b) ? 1 : -1)
+#define CMP8GL(a, b) (*(Uint64*)&(a) > *(Uint64*)&(b) ? 1 : -1)
+#define PCMP8GL(a, b) ((Uint64)(a) > (Uint64)(b) ? 1 : -1)
+#define CMP1(a, b) (*(char*)&(a) == *(char*)&(b) ? 0 : *(char*)&(a) > *(char*)&(b) ? 1 : -1);
+#define CMP2(a, b) (*(Uint16*)&(a) == *(Uint16*)&(b) ? 0 : *(Uint16*)&(a) > *(Uint16*)&(b) ? 1 : -1);
+#define CMP4(a, b) (*(Uint32*)&(a) == *(Uint32*)&(b) ? 0 : *(Uint32*)&(a) > *(Uint32*)&(b) ? 1 : -1);
+#define CMP8(a, b) (*(Uint64*)&(a) == *(Uint64*)&(b) ? 0 : *(Uint64*)&(a) > *(Uint64*)&(b) ? 1 : -1);
+#define PCMP8(a, b) ((Uint64)(a) == (Uint64)(b) ? 0 : (Uint64)(a) > (Uint64)(b) ? 1 : -1);
+
+#define ARRAY_TEMPLATE
+#define CONSTR(T, name) public: using T::T; Dim(const T& a, int pos = 0, int count = -1) : T(a, pos, count) {} Dim(const T& a, const T& b) : T(a, b) {} static ustring* className() { return name; }
+#define CLASSDEF(T, name) ustring T##Name(#name, true);typedef Dim<T, &T##Name> name;
+#define DICT_DEF
+#define ustring
+#define BEGIN(name, parent) int name##Id = classArray.count();class name: parent{public: virtual int classId() { return name##Id; } static name* classCreate() { return new name(); }private:
+#define USTRING
+#define END(name) };int name##IdNext = classArray.addc(ClassInfo((ClassCreate*)&name::classCreate, #name));
+
+#define PROP(type, name)\
+protected:\
+	type _##name;\
+public:\
+	virtual type name() const { return _##name; }\
+	virtual void name(type param) { _##name = param; }\
+
+#define PROPD(type, name, value)\
+protected:\
+	type _##name = value;\
+public:\
+	virtual type name() const { return _##name; }\
+	virtual void name(type param) { _##name = param; }\
+
+#define PROPC(type, name)\
+protected:\
+	type _##name;\
+public:\
+	 type name() const { return _##name; }\
+	 void name(type param) { if (_##name != param) { _##name = param; changed(); } }\
+
+#define PROPCD(type, name, value)\
+protected:\
+	type _##name = value;\
+public:\
+	 type name() const { return _##name; }\
+	 void name(type param) { if (_##name != param) { _##name = param; changed(); } }\
+
+#define PROPL(type, name)\
+protected:\
+	type _##name;\
+public:\
+	 type name() const { return _##name; }\
+	 void name(type param) { tagSet(&_##name, param); }\
+
+#define PROPLD(type, name, value)\
+protected:\
+	type _##name = value;\
+public:\
+	 type name() const { return _##name; }\
+	 void name(type param) { tagSet(&_##name, param); }\
+
+#define PROPLC(type, name)\
+protected:\
+	type _##name;\
+public:\
+	 type name() const { return _##name; }\
+	 void name(type param) { if (_##name != param) { tagSet(&_##name, param); changed(); } }\
+
+#define PROPLCD(type, name, value)\
+protected:\
+	type _##name = value;\
+public:\
+	 type name() const { return _##name; }\
+	 void name(type param) { if (_##name != param) { tagSet(&_##name, param); changed(); } }\
