@@ -1,5 +1,4 @@
-﻿#ifndef TEXT_RENDERER_H
-#define TEXT_RENDERER_H
+﻿#pragma once
 
 #include <map>
 #include <memory>
@@ -34,19 +33,22 @@ private:
     int _maxDescender;
     FT_Face _face;
     ustring _fontPath;
-    int _style;
 
     static FT_Library _ftLibrary;
     static bool _ftInitialized;
+    static int _refCount;  // Счётчик ссылок для FreeType
 
     const FontCharacter* loadCharacter(uint32_t charCode) const;
+    void clearResources();
 
 public:
-    FontFace() : _fontSize(0), _lineHeight(0), _maxAscender(0), _maxDescender(0), _face(nullptr), _style(0) {}
+    FontFace() : _fontSize(0), _lineHeight(0), _maxAscender(0), _maxDescender(0), _face(nullptr) {}
     ~FontFace();
 
     static bool initializeFreeType();
     static void shutdownFreeType();
+    static void addRef() { if (_ftInitialized) _refCount++; }
+    static void releaseRef() { if (_refCount > 0 && --_refCount == 0) shutdownFreeType(); }
 
     bool loadWithStyle(const ustring& fontPath, int fontSize, int style);
     const FontCharacter* getCharacter(uint32_t charCode) const;
@@ -65,7 +67,7 @@ private:
     ustring makeCacheKey(const ustring& fontName, int fontSize, int style)
     {
         // В ключ включаем только italic, так как только он влияет на загрузку шрифта
-        int cacheStyle = style & FontStyle::Italic; // только italic имеет значение
+        int cacheStyle = style & FontStyle::Italic;
         return fontName + "_" + fontSize + "_" + cacheStyle;
     }
 
@@ -99,7 +101,6 @@ public:
 
 protected:
     std::shared_ptr<FontFace> getFontFace(const ustring& fontName, int fontSize, int style);
-    void renderGlyph(const FontCharacter* ch, float x, float y, const RGBAColor& color) const;
     void renderHorizontalLine(float x, float y, float width, const RGBAColor& color, float underlineHeight);
     float underLineLength(int fontSize) 
     { 
@@ -108,12 +109,25 @@ protected:
     }
 };
 
+// Статические члены FontFace
 FT_Library FontFace::_ftLibrary = nullptr;
 bool FontFace::_ftInitialized = false;
+int FontFace::_refCount = 0;
+
+// Статический член TextRenderer
+std::map<ustring, std::shared_ptr<FontFace>> TextRenderer::_fontCache;
+
+// ==================== FontFace implementation ====================
 
 bool FontFace::initializeFreeType()
 {
-    if (!_ftInitialized) if (FT_Init_FreeType(&_ftLibrary) == 0) _ftInitialized = true;
+    if (!_ftInitialized)
+    {
+        if (FT_Init_FreeType(&_ftLibrary) == 0)
+        {
+            _ftInitialized = true;
+        }
+    }
     return _ftInitialized;
 }
 
@@ -127,10 +141,20 @@ void FontFace::shutdownFreeType()
     }
 }
 
+void FontFace::clearResources()
+{
+    for (auto& pair : _characters)
+    {
+        if (pair.second.textureID)
+            glDeleteTextures(1, &pair.second.textureID);
+    }
+    _characters.clear();
+}
+
 FontFace::~FontFace()
 {
-    for (auto& pair : _characters) glDeleteTextures(1, &pair.second.textureID);
-    if (_face && _ftInitialized) 
+    clearResources();
+    if (_face && _ftInitialized)
     {
         FT_Done_Face(_face);
         _face = nullptr;
@@ -150,7 +174,6 @@ bool FontFace::loadWithStyle(const ustring& fontPath, int fontSize, int style)
     if (FT_New_Face(_ftLibrary, fontPath.utf8().c_str(), 0, &_face)) return false;
 
     _fontPath = fontPath;
-    _style = style;
 
     if (style & FontStyle::Italic)
     {
@@ -171,9 +194,6 @@ bool FontFace::loadWithStyle(const ustring& fontPath, int fontSize, int style)
     return true;
 }
 
-#include <ft2build.h>
-#include FT_FREETYPE_H
-
 const FontCharacter* FontFace::loadCharacter(uint32_t charCode) const
 {
     // 1. Проверяем кэш
@@ -189,7 +209,6 @@ const FontCharacter* FontFace::loadCharacter(uint32_t charCode) const
     // 3. Узнаем эталонный Advance (ширина символа 'A' для моноширинности)
     static long standardAdvance = 0;
     if (standardAdvance == 0) {
-        // Загружаем 'A' без трансформаций, чтобы вычислить шаг сетки
         FT_Set_Transform(_face, nullptr, nullptr);
         if (!FT_Load_Char(_face, 'A', FT_LOAD_DEFAULT)) {
             standardAdvance = _face->glyph->advance.x;
@@ -197,34 +216,27 @@ const FontCharacter* FontFace::loadCharacter(uint32_t charCode) const
     }
 
     // 4. Предварительная загрузка для проверки ширины
-    // Сбрасываем трансформацию перед проверкой
     FT_Set_Transform(_face, nullptr, nullptr);
     if (FT_Load_Glyph(_face, glyphIndex, FT_LOAD_NO_BITMAP)) return nullptr;
 
-    // Если символ шире эталона более чем на 10%, считаем его "широким"
     bool isWide = (_face->glyph->advance.x > standardAdvance * 1.1);
 
     if (isWide) {
-        // 1. Вычисляем коэффициент сжатия по высоте
-        // Нам нужно знать высоту стандартного символа (например, 'H' или 'A')
         static int standardHeight = 0;
         if (standardHeight == 0) {
             FT_Load_Char(_face, 'H', FT_LOAD_DEFAULT);
             standardHeight = _face->glyph->bitmap.rows;
-            if (standardHeight == 0) standardHeight = 16; // Фолбэк
+            if (standardHeight == 0) standardHeight = 16;
         }
 
-        // 2. Настраиваем матрицу (сжимаем и X, и Y)
         FT_Matrix matrix;
-        matrix.xx = (FT_Fixed)(0.5 * 0x10000L); // Сжать по ширине в 2 раза
+        matrix.xx = (FT_Fixed)(0.5 * 0x10000L);
         matrix.xy = 0;
         matrix.yx = 0;
-        matrix.yy = (FT_Fixed)(0.7 * 0x10000L); // Сжать по высоте (подберите 0.6 - 0.8)
-
+        matrix.yy = (FT_Fixed)(0.7 * 0x10000L);
         FT_Set_Transform(_face, &matrix, nullptr);
     }
     else {
-        // Для обычных символов трансформация не нужна
         FT_Set_Transform(_face, nullptr, nullptr);
     }
 
@@ -235,9 +247,6 @@ const FontCharacter* FontFace::loadCharacter(uint32_t charCode) const
     FontCharacter character = {};
     glGenTextures(1, &character.textureID);
     glBindTexture(GL_TEXTURE_2D, character.textureID);
-
-    // Важно: так как ширина битмапа может быть не кратна 4 байтам,
-    // устанавливаем выравнивание в 1 байт, иначе текст "поплывет" или исчезнет
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
     if (_face->glyph->bitmap.buffer && _face->glyph->bitmap.width > 0)
@@ -250,88 +259,42 @@ const FontCharacter* FontFace::loadCharacter(uint32_t charCode) const
     }
     else
     {
-        // Создаем пустую текстуру для невидимых символов (пробелов)
         GLubyte dummy = 0;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, 1, 1, 0, GL_ALPHA, GL_UNSIGNED_BYTE, &dummy);
     }
 
-    // Настройки фильтрации
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-    // 7. Сохраняем метрики
     character.width = _face->glyph->bitmap.width;
     character.height = _face->glyph->bitmap.rows;
     character.bearingX = _face->glyph->bitmap_left;
     character.bearingY = _face->glyph->bitmap_top;
-
-    // Принудительно устанавливаем шаг сетки: 
-    // для широких символов — стандартный, для остальных — родной
     character.advance = (isWide) ? standardAdvance : _face->glyph->advance.x;
 
     _characters[charCode] = character;
     return &_characters[charCode];
 }
 
-//const FontCharacter* FontFace::loadCharacter(uint32_t charCode) const
-//{
-//    auto it = _characters.find(charCode);
-//    if (it != _characters.end()) return &it->second;
-//
-//    if (FT_Load_Char(_face, charCode, FT_LOAD_RENDER))
-//    {
-//        if (FT_Load_Char(_face, '?', FT_LOAD_RENDER)) return nullptr;
-//    }
-//
-//    FontCharacter character = {};
-//    glGenTextures(1, &character.textureID);
-//    glBindTexture(GL_TEXTURE_2D, character.textureID);
-//
-//    if (_face->glyph->bitmap.width > 0 && _face->glyph->bitmap.rows > 0)
-//    {
-//        glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA,
-//            _face->glyph->bitmap.width, _face->glyph->bitmap.rows,
-//            0, GL_ALPHA, GL_UNSIGNED_BYTE, _face->glyph->bitmap.buffer);
-//    }
-//    else
-//    {
-//        GLubyte dummy = 255;
-//        glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, 1, 1, 0, GL_ALPHA, GL_UNSIGNED_BYTE, &dummy);
-//    }
-//
-//    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-//    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-//    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-//    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-//    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-//
-//    character.width = _face->glyph->bitmap.width;
-//    character.height = _face->glyph->bitmap.rows;
-//    character.bearingX = _face->glyph->bitmap_left;
-//    character.bearingY = _face->glyph->bitmap_top;
-//    character.advance = _face->glyph->advance.x;
-//
-//    _characters[charCode] = character;
-//    return &_characters[charCode];
-//}
-
 const FontCharacter* FontFace::getCharacter(uint32_t charCode) const
 {
     return loadCharacter(charCode);
 }
 
-std::map<ustring, std::shared_ptr<FontFace>> TextRenderer::_fontCache;
+// ==================== TextRenderer implementation ====================
 
-TextRenderer::TextRenderer(GLWindow* window) : _window(window) 
+TextRenderer::TextRenderer(GLWindow* window) : _window(window)
 {
+    FontFace::addRef();
     initialize();
 }
 
 TextRenderer::~TextRenderer()
 {
-    FontFace::shutdownFreeType();
+    FontFace::releaseRef();
+    _fontCache.clear();
 }
 
 bool TextRenderer::initialize()
@@ -353,26 +316,6 @@ std::shared_ptr<FontFace> TextRenderer::getFontFace(const ustring& fontName, int
     }
 
     return nullptr;
-}
-
-void TextRenderer::renderGlyph(const FontCharacter* ch, float x, float y, const RGBAColor& color) const
-{
-    float xpos = x + ch->bearingX;
-    float ypos = y + (ch->bearingY - ch->height);
-    float w = (float)ch->width;
-    float h = (float)ch->height;
-
-    glBindTexture(GL_TEXTURE_2D, ch->textureID);
-
-    glBegin(GL_TRIANGLES);
-    glTexCoord2f(0.0f, 1.0f); glVertex2f(xpos, ypos + h);
-    glTexCoord2f(0.0f, 0.0f); glVertex2f(xpos, ypos);
-    glTexCoord2f(1.0f, 0.0f); glVertex2f(xpos + w, ypos);
-
-    glTexCoord2f(0.0f, 1.0f); glVertex2f(xpos, ypos + h);
-    glTexCoord2f(1.0f, 0.0f); glVertex2f(xpos + w, ypos);
-    glTexCoord2f(1.0f, 1.0f); glVertex2f(xpos + w, ypos + h);
-    glEnd();
 }
 
 void TextRenderer::renderHorizontalLine(float x, float y, float width, const RGBAColor& color, float underlineHeight)
@@ -468,7 +411,6 @@ float TextRenderer::drawText(const ustring& text, float x, float y,
                     glTexCoord2f(1.0f, 0.0f); glVertex2f(xpos + w + i, ypos);
                     glTexCoord2f(1.0f, 1.0f); glVertex2f(xpos + w + i, ypos + h);
                     glEnd();
-
                 }
                 currentX += l2;
             }
@@ -688,5 +630,3 @@ float TextRenderer::drawChar(uint32_t c, float x, float y,
 }
 
 TextRenderer tr(&window);
-
-#endif

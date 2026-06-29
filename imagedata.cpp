@@ -1,113 +1,4 @@
-// ImageData.h
 #pragma once
-
-#include <vector>
-#include "dim.hpp"
-
-#pragma warning(push, 0)
-#pragma warning(disable: 4100)
-#pragma warning(disable: 4189)
-#pragma warning(disable: 4244)
-#pragma warning(disable: 4456)
-#pragma warning(disable: 4457)
-#pragma warning(disable: 4701)
-#pragma warning(disable: 4996)
-#pragma warning(disable: 6262)
-
-#define STB_IMAGE_IMPLEMENTATION
-#include "stb_image.h"
-#define STB_IMAGE_RESIZE_IMPLEMENTATION
-#include "stb_image_resize.h"
-
-#pragma warning(pop)
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
-class JSONData;
-class LSArray;
-class LS2Array;
-class Data;
-
-class ImageData : public Linked
-{
-protected:
-    GLuint _textureId;
-    float _width;
-    float _height;
-    float _originalWidth;
-    float _originalHeight;
-    ustring _path;
-    size_t _memorySize;
-    bool _valid;
-    
-    // === Internal methods ===
-    std::vector<unsigned char> readFileToMemory(const ustring& path);
-    bool getImageInfo(const ustring& path, int& width, int& height, int& channels);
-    bool getImageInfoFromMemory(const unsigned char* data, size_t size, int& width, int& height, int& channels);
-    unsigned char* loadPixelsFromMemory(const unsigned char* fileData, size_t fileSize, int targetWidth, int targetHeight, int& outWidth, int& outHeight);
-    GLuint createTextureFromPixels(const unsigned char* pixels, int width, int height);
-    static GLuint scaleTextureViaFBO(GLuint sourceTextureId, int srcWidth, int srcHeight, int targetWidth, int targetHeight);
-    void freeTexture();
-    void moveFrom(ImageData* src);
-    
-public:
-    // === Constructors / Destructor ===
-    ImageData(bool global = false);
-    ImageData(const ustring& path, float width = -1, float height = -1, bool global = false);
-    ImageData(const ImageData& other);
-    ImageData(ImageData&& other) noexcept;
-    virtual ~ImageData();
-    
-    // === Assignment operators ===
-    ImageData& operator=(const ImageData& other);
-    ImageData& operator=(ImageData&& other) noexcept;
-    
-    // === Main methods ===
-    bool loadFromFile(const ustring& path, float targetWidth, float targetHeight);
-    bool loadFromMemory(const unsigned char* imageData, size_t dataSize, float targetWidth, float targetHeight);
-    bool loadFromRawMemory(const unsigned char* pixels, size_t pixelSize, float width, float height);
-    ImageData* scale(float newWidth, float newHeight) const;
-    ImageData* clone() const;
-    
-    // === Virtual methods ===
-    virtual void copyFields(const void* x) override;
-    virtual void saveFields(ustring& buffer, int tab, LSArray* classes) const override;
-    virtual bool loadFields(JSONData* data, LS2Array* classes) override;
-    virtual int classId() override { return 0; }
-    virtual void* createInstance() const override { return new ImageData; }
-    
-    // === Getters / Setters ===
-    GLuint textureId() const { return _textureId; }
-    
-    float width() const { return _width; }
-    void width(float w);
-    
-    float height() const { return _height; }
-    void height(float h);
-    
-    float originalWidth() const { return _originalWidth; }
-    float originalHeight() const { return _originalHeight; }
-    
-    const ustring& path() const { return _path; }
-    void path(const ustring& p) { _path = p; }
-    
-    size_t memorySize() const { return _memorySize; }
-    bool valid() const { return _valid; }
-    
-    bool isScaled() const { return (_width != _originalWidth || _height != _originalHeight); }
-    bool isPropScaled() const
-    {
-        return (_originalWidth > 0.0f && _originalHeight > 0.0f) &&
-               (_width * _originalHeight == _height * _originalWidth);
-    }
-    
-    Vector2F size() const { return Vector2F(_width, _height); }
-    void size(Vector2F s);
-    void size(float x, float y);
-};
-
 // ============================================================================
 // Implementation
 // ============================================================================
@@ -379,104 +270,171 @@ unsigned char* ImageData::loadPixelsFromMemory(const unsigned char* fileData, si
 
 GLuint ImageData::createTextureFromPixels(const unsigned char* pixels, int width, int height)
 {
+    // Сохраняем только активный юнит и текущую текстуру на нём
+    GLint prevTexture;
+    GLint prevActiveTexture;
+
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActiveTexture);
+
     GLuint id;
     glGenTextures(1, &id);
-    
-    if (!id)
-        return 0;
-    
-    glBindTexture(GL_TEXTURE_2D, id);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    
+
+    if (id)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        glGenerateMipmap(GL_TEXTURE_2D);
+
 #ifdef GL_EXT_texture_filter_anisotropic
-    GLfloat maxAnisotropy = 0.0f;
-    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAnisotropy);
-    if (maxAnisotropy > 1.0f)
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAnisotropy);
+        GLfloat maxAnisotropy = 0.0f;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAnisotropy);
+        if (maxAnisotropy > 1.0f)
+            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAnisotropy);
 #endif
-    
+    }
+
+    // Восстанавливаем
+    glActiveTexture(prevActiveTexture);
+    glBindTexture(GL_TEXTURE_2D, prevTexture);
+
     return id;
 }
 
 GLuint ImageData::scaleTextureViaFBO(GLuint sourceTextureId, int srcWidth, int srcHeight, int targetWidth, int targetHeight)
 {
-    GLuint newTextureId;
-    glGenTextures(1, &newTextureId);
-    
-    if (!newTextureId)
+    if (sourceTextureId == 0 || targetWidth <= 0 || targetHeight <= 0)
         return 0;
-    
+
+    // Сохраняем состояние
+    GLint prevViewport[4];
+    GLint prevFBO, prevTexture, prevActiveTexture;
+    GLboolean prevBlendEnabled, prevScissorEnabled;
+    GLint prevBlendSrc, prevBlendDst;
+    GLfloat prevClearColor[4];
+    GLint prevScissorBox[4];
+    GLfloat prevProjectionMatrix[16];
+    GLfloat prevModelviewMatrix[16];
+
+    glGetIntegerv(GL_VIEWPORT, prevViewport);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFBO);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActiveTexture);
+    glGetBooleanv(GL_BLEND, &prevBlendEnabled);
+    glGetBooleanv(GL_SCISSOR_TEST, &prevScissorEnabled);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &prevBlendSrc);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &prevBlendDst);
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
+    glGetIntegerv(GL_SCISSOR_BOX, prevScissorBox);
+    glGetFloatv(GL_PROJECTION_MATRIX, prevProjectionMatrix);
+    glGetFloatv(GL_MODELVIEW_MATRIX, prevModelviewMatrix);
+
+    // Создаём новую текстуру
+    GLuint newTextureId = 0;
+    glGenTextures(1, &newTextureId);
+    if (newTextureId == 0) return 0;
+
     glBindTexture(GL_TEXTURE_2D, newTextureId);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, targetWidth, targetHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    
+
+    // Создаём FBO
     GLuint fbo;
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, newTextureId, 0);
-    
+
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
     {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &newTextureId);
+
+        // Восстанавливаем
+        glBindFramebuffer(GL_FRAMEBUFFER, prevFBO);
+        glActiveTexture(prevActiveTexture);
+        glBindTexture(GL_TEXTURE_2D, prevTexture);
+        if (prevBlendEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+        if (prevScissorEnabled) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+        glBlendFunc(prevBlendSrc, prevBlendDst);
+        glClearColor(prevClearColor[0], prevClearColor[1], prevClearColor[2], prevClearColor[3]);
+        glScissor(prevScissorBox[0], prevScissorBox[1], prevScissorBox[2], prevScissorBox[3]);
+        glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+        glMatrixMode(GL_PROJECTION);
+        glLoadMatrixf(prevProjectionMatrix);
+        glMatrixMode(GL_MODELVIEW);
+        glLoadMatrixf(prevModelviewMatrix);
         return 0;
     }
-    
-    GLint prevViewport[4];
-    glGetIntegerv(GL_VIEWPORT, prevViewport);
-    GLint prevFBO;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFBO);
-    
+
+    // Очищаем
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    // Рендерим
     glViewport(0, 0, targetWidth, targetHeight);
-    
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
     glLoadIdentity();
     glOrtho(0, 1, 0, 1, -1, 1);
-    
+
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
     glLoadIdentity();
-    
-    glEnable(GL_TEXTURE_2D);
+
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, sourceTextureId);
-    
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+
     glBegin(GL_QUADS);
-        glTexCoord2f(0.0f, 0.0f); glVertex2f(0.0f, 0.0f);
-        glTexCoord2f(1.0f, 0.0f); glVertex2f(1.0f, 0.0f);
-        glTexCoord2f(1.0f, 1.0f); glVertex2f(1.0f, 1.0f);
-        glTexCoord2f(0.0f, 1.0f); glVertex2f(0.0f, 1.0f);
+    glTexCoord2f(0.0f, 0.0f); glVertex2f(0.0f, 0.0f);
+    glTexCoord2f(1.0f, 0.0f); glVertex2f(1.0f, 0.0f);
+    glTexCoord2f(1.0f, 1.0f); glVertex2f(1.0f, 1.0f);
+    glTexCoord2f(0.0f, 1.0f); glVertex2f(0.0f, 1.0f);
     glEnd();
-    
+
     glDisable(GL_TEXTURE_2D);
-    
+
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
-    
-    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
-    glBindFramebuffer(GL_FRAMEBUFFER, prevFBO);
-    glDeleteFramebuffers(1, &fbo);
-    
+
+    // Генерируем мипмапы
     glBindTexture(GL_TEXTURE_2D, newTextureId);
     glGenerateMipmap(GL_TEXTURE_2D);
-    
-#ifdef GL_EXT_texture_filter_anisotropic
-    GLfloat maxAnisotropy = 0.0f;
-    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAnisotropy);
-    if (maxAnisotropy > 1.0f)
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAnisotropy);
-#endif
-    
+
+    // Восстанавливаем ВСЁ
+    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+    glBindFramebuffer(GL_FRAMEBUFFER, prevFBO);
+    glActiveTexture(prevActiveTexture);
+    glBindTexture(GL_TEXTURE_2D, prevTexture);
+
+    if (prevBlendEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (prevScissorEnabled) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+
+    glBlendFunc(prevBlendSrc, prevBlendDst);
+    glClearColor(prevClearColor[0], prevClearColor[1], prevClearColor[2], prevClearColor[3]);
+    glScissor(prevScissorBox[0], prevScissorBox[1], prevScissorBox[2], prevScissorBox[3]);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf(prevProjectionMatrix);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(prevModelviewMatrix);
+
+    glDeleteFramebuffers(1, &fbo);
+
     return newTextureId;
 }
 
@@ -598,45 +556,6 @@ ImageData* ImageData::clone() const
 
 // === Setters ===
 
-void ImageData::width(float w)
-{
-    if (w <= 0.0f)
-        return;
-    
-    ImageData* scaled = scale(w, _height);
-    if (!scaled)
-        return;
-    
-    moveFrom(scaled);
-    scaled->free();
-}
-
-void ImageData::height(float h)
-{
-    if (h <= 0.0f)
-        return;
-    
-    ImageData* scaled = scale(_width, h);
-    if (!scaled)
-        return;
-    
-    moveFrom(scaled);
-    scaled->free();
-}
-
-void ImageData::size(Vector2F s)
-{
-    if (s.x <= 0.0f && s.y <= 0.0f)
-        return;
-    
-    ImageData* scaled = scale(s.x, s.y);
-    if (!scaled)
-        return;
-    
-    moveFrom(scaled);
-    scaled->free();
-}
-
 void ImageData::size(float x, float y)
 {
     if (x <= 0.0f && y <= 0.0f)
@@ -688,24 +607,22 @@ void ImageData::copyFields(const void* x)
 
 void ImageData::saveFields(ustring& buffer, int tab, LSArray* classes) const
 {
-    if (_path.count() > 0)
-        saveString(buffer, tab, "path", _path);
+    saveString(buffer, tab, "path", _path);
     
     saveFloat(buffer, tab, "width", _width);
     saveFloat(buffer, tab, "height", _height);
     saveFloat(buffer, tab, "originalWidth", _originalWidth);
     saveFloat(buffer, tab, "originalHeight", _originalHeight);
     
-    Data* dt = new Data();
+    Data dt;
     int w = static_cast<int>(_width);
     int h = static_cast<int>(_height);
     size_t pixelSize = w * h * 4;
-    dt->length((int)pixelSize);
+    dt.length((int)pixelSize);
     glBindTexture(GL_TEXTURE_2D, _textureId);
-    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, dt->data());
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, dt.data());
     
-    saveClass<Data*>(buffer, tab, "data", dt, classes);
-    dt->free();
+    saveClass<Data>(buffer, tab, "data", dt, classes);
 }
 
 bool ImageData::loadFields(JSONData* data, LS2Array* classes)
@@ -714,34 +631,27 @@ bool ImageData::loadFields(JSONData* data, LS2Array* classes)
     loadString(path, data, "path");
     
     float width, height, origWidth, origHeight;
-    if (!loadFloat(width, data, "width"))
-        return false;
-    if (!loadFloat(height, data, "height"))
-        return false;
+    if (!loadFloat(width, data, "width")) return false;
+    if (!loadFloat(height, data, "height")) return false;
     
     loadFloat(origWidth, data, "originalWidth");
     loadFloat(origHeight, data, "originalHeight");
     
-    Data* dt = nullptr;
-    if (!loadClass<Data*>(dt, data, "data", classes))
-        return false;
+    Data dt;
+    if (!loadClass<Data>(dt, data, "data", classes)) return false;
     
-    if (!dt)
-        return false;
+    if (!dt) return false;
     
     size_t expectedSize = static_cast<size_t>(static_cast<int>(width)) * static_cast<int>(height) * 4;
     
-    if (dt->count() != expectedSize)
+    if (dt.count() != expectedSize)
     {
-        dt->free();
         return false;
     }
     
-    bool result = loadFromRawMemory((const unsigned char*)dt->data(), dt->count(), width, height);
-    dt->free();
+    bool result = loadFromRawMemory((const unsigned char*)dt.data(), dt.count(), width, height);
 
-    if (!result)
-        return false;
+    if (!result) return false;
     
     if (origWidth > 0.0f && origHeight > 0.0f)
     {
@@ -749,8 +659,252 @@ bool ImageData::loadFields(JSONData* data, LS2Array* classes)
         _originalHeight = origHeight;
     }
     
-    if (path.count() > 0)
-        _path = path;
-    
+    if (path.count() > 0) _path = path;
     return true;
 }
+
+bool ImageData::loadSystemIcon(const ustring& path, int size)
+{
+    // 1. Конвертируем ustring в wchar_t*
+    std::string utf8Path = path.utf8();
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8Path.c_str(), -1, NULL, 0);
+    std::wstring wpath(wlen, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8Path.c_str(), -1, &wpath[0], wlen);
+    const wchar_t* winPath = wpath.c_str();
+
+    // 2. Получаем иконку через Shell API
+    SHFILEINFOW fileInfo = { 0 };
+    UINT flags = SHGFI_ICON | SHGFI_SMALLICON;  // Запрашиваем иконку 16x16
+
+    DWORD attribs = FILE_ATTRIBUTE_NORMAL;
+    if (GetFileAttributesW(winPath) & FILE_ATTRIBUTE_DIRECTORY)
+    {
+        attribs = FILE_ATTRIBUTE_DIRECTORY;
+        flags |= SHGFI_ADDOVERLAYS;  // Добавляем оверлеи для папок (например, значки расшаренных папок)
+    }
+
+    SHGetFileInfoW(winPath, attribs, &fileInfo, sizeof(fileInfo), flags);
+    HICON hIcon = fileInfo.hIcon;
+
+    if (!hIcon) return false;
+
+    // 3. Получаем информацию об иконке
+    ICONINFO iconInfo = { 0 };
+    if (!GetIconInfo(hIcon, &iconInfo))
+    {
+        DestroyIcon(hIcon);
+        return false;
+    }
+
+    // 4. Создаём 32-битный битмап для RGBA
+    int width = size;
+    int height = size;
+
+    HDC hdc = GetDC(NULL);
+    HDC hdcMem = CreateCompatibleDC(hdc);
+
+    BITMAPINFO bmi = { 0 };
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = width;
+    bmi.bmiHeader.biHeight = -height;  // Отрицательная высота = верхняя строка первая
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    unsigned char* bits = nullptr;
+    HBITMAP hBitmap32 = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, (void**)&bits, NULL, 0);
+
+    if (!hBitmap32 || !bits)
+    {
+        DeleteDC(hdcMem);
+        ReleaseDC(NULL, hdc);
+        DeleteObject(iconInfo.hbmMask);
+        if (iconInfo.hbmColor) DeleteObject(iconInfo.hbmColor);
+        DestroyIcon(hIcon);
+        return false;
+    }
+
+    // 5. Рисуем иконку в битмап
+    HBITMAP hOldBmp = (HBITMAP)SelectObject(hdcMem, hBitmap32);
+
+    // Заливаем прозрачным (альфа = 0)
+    RECT rect = { 0, 0, width, height };
+    HBRUSH brush = CreateSolidBrush(RGB(0, 0, 0));
+    FillRect(hdcMem, &rect, brush);
+    DeleteObject(brush);
+
+    // Отрисовка иконки с масштабированием до нужного размера
+    DrawIconEx(hdcMem, 0, 0, hIcon, width, height, 0, NULL, DI_NORMAL);
+
+    // 6. Копируем пиксели в буфер
+    size_t pixelSize = width * height * 4;
+    unsigned char* pixels = static_cast<unsigned char*>(malloc(pixelSize));
+    if (!pixels)
+    {
+        SelectObject(hdcMem, hOldBmp);
+        DeleteDC(hdcMem);
+        ReleaseDC(NULL, hdc);
+        DeleteObject(hBitmap32);
+        DeleteObject(iconInfo.hbmMask);
+        if (iconInfo.hbmColor) DeleteObject(iconInfo.hbmColor);
+        DestroyIcon(hIcon);
+        return false;
+    }
+
+    memcpy(pixels, bits, pixelSize);
+
+    // 7. Очистка ресурсов
+    SelectObject(hdcMem, hOldBmp);
+    DeleteDC(hdcMem);
+    ReleaseDC(NULL, hdc);
+    DeleteObject(hBitmap32);
+    DeleteObject(iconInfo.hbmMask);
+    if (iconInfo.hbmColor) DeleteObject(iconInfo.hbmColor);
+    DestroyIcon(hIcon);
+
+    // 8. Создаём текстуру из полученных пикселей
+    GLuint newTextureId = createTextureFromPixels(pixels, width, height);
+    ::free(pixels);
+
+    if (!newTextureId) return false;
+
+    // 9. Очищаем старые данные и устанавливаем новые
+    freeTexture();
+
+    _textureId = newTextureId;
+    _width = static_cast<float>(width);
+    _height = static_cast<float>(height);
+    _originalWidth = static_cast<float>(width);   // Для иконки оригинальный размер = текущему
+    _originalHeight = static_cast<float>(height);
+    _path = path;
+    _memorySize = pixelSize;
+    _valid = true;
+
+    return true;
+}
+
+namespace std 
+{
+    template<> struct hash<ustring>
+    {
+        size_t operator()(const ustring& key) const noexcept
+        {
+            const uint32_t* chars = key.data();
+            size_t len = key.count();
+
+            // Быстрый хеш (комбинация FNV-1a и XOR)
+            size_t hash = 14695981039346656037ULL;  // FNV offset basis
+
+            for (size_t i = 0; i < len; ++i)
+            {
+                hash ^= static_cast<size_t>(chars[i]);
+                hash *= 1099511628211ULL;  // FNV prime
+            }
+
+            return hash;
+        }
+    };
+}
+
+class IconCache
+{
+public:
+    explicit IconCache(size_t maxSize = 10000) : _maxSize(maxSize) {}
+    virtual ~IconCache() { clear(); }
+
+    // Получить иконку по пути (возвращает указатель на ImageData, который НЕ нужно удалять)
+    ImageData* getIcon(const ustring& path, int iconSize = 16);
+
+    // Очистить весь кэш
+    void clear();
+
+    // Получить текущий размер кэша
+    size_t size() const { return _cache.size(); }
+
+    // Изменить максимальный размер кэша
+    void setMaxSize(size_t maxSize);
+
+private:
+    struct CacheEntry
+    {
+        ImageData* image = nullptr;
+        std::list<ustring>::iterator lruIt;
+    };
+
+    size_t _maxSize;
+    std::unordered_map<ustring, CacheEntry> _cache;
+    std::list<ustring> _lruList;  // Список ключей в порядке использования (спереди - самые старые)
+
+    void evictOldest();
+};
+
+ImageData* IconCache::getIcon(const ustring& path, int iconSize)
+{
+    // Ищем в кэше
+    auto it = _cache.find(path);
+
+    if (it != _cache.end())
+    {
+        // Нашли - перемещаем в конец (самый свежий)
+        _lruList.splice(_lruList.end(), _lruList, it->second.lruIt);
+        return it->second.image;
+    }
+
+    // Не нашли - загружаем новую иконку
+    ImageData* newIcon = new ImageData(false);  // false = не глобальный объект
+
+    if (!newIcon->loadSystemIcon(path, iconSize))
+    {
+        delete newIcon;
+        return nullptr;
+    }
+
+    // Если превышен лимит - удаляем самую старую
+    if (_cache.size() >= _maxSize)
+    {
+        evictOldest();
+    }
+
+    // Добавляем в кэш
+    _lruList.push_back(path);
+    auto lruIt = --_lruList.end();
+
+    _cache.emplace(path, CacheEntry{ newIcon, lruIt });
+    tagLink(newIcon);
+
+    return newIcon;
+}
+
+void IconCache::clear()
+{
+    // Удаляем все ImageData объекты
+    for (auto& pair : _cache) tagFree(pair.second.image);
+
+    _cache.clear();
+    _lruList.clear();
+}
+
+void IconCache::setMaxSize(size_t maxSize)
+{
+    _maxSize = maxSize;
+    // Если новый лимит меньше текущего размера - удаляем лишние
+    while (_cache.size() > _maxSize) evictOldest();
+}
+
+void IconCache::evictOldest()
+{
+    if (_lruList.empty()) return;
+
+    // Самая старая - в начале списка
+    ustring oldestPath = _lruList.front();
+    _lruList.pop_front();
+
+    auto it = _cache.find(oldestPath);
+    if (it != _cache.end())
+    {
+        tagFree(it->second.image);
+        _cache.erase(it);
+    }
+}
+
+IconCache iconCache;

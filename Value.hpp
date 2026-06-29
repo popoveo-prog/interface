@@ -1,5 +1,4 @@
-﻿#ifndef VALUE_HPP
-#define VALUE_HPP
+﻿#pragma once
 
 #include "Tools.hpp"
 
@@ -38,19 +37,20 @@ class Value;
 #define VALUE_CLASS Array<Value*, true, false, true, true, false, true>
 BEGIN(Value, public VALUE_CLASS)
 public:
+	struct dvStruct { Uint32 a, b; };
 	PROPD(Value*, root, nullptr)
 protected:
 	DataTagEnh _type = deNone;
 	union
 	{
+		void* _pVal = nullptr;
 		double _dVal;
 		ustring* _sVal;
 		Linked* _lVal;
 		Value* _vVal;
 		Data* _bVal;
 		Lines* _tVal;
-		void* _pVal = nullptr;
-		struct { Uint32 a, b; } _structVal;
+		dvStruct _structVal;
 	};
 
 protected:
@@ -146,8 +146,8 @@ public:
 
 	virtual Value* clone() const { return new Value(*this); }
 	Value value();
-	Value* nvalue() { return _type == deValue ? (_vVal ? new Value(*_vVal->lvalue()) : new Value()) : new Value(*this); }
-	Value* lvalue() { return _type == deValue ? (_vVal ? _vVal->lvalue() : nullptr) : this; }
+	Value* nvalue() { return _type == deValue ? (vVal() ? new Value(*vVal()->lvalue()) : new Value()) : new Value(*this); }
+	Value* lvalue() { return _type == deValue ? (vVal() ? vVal()->lvalue() : nullptr) : this; }
 
 	int indexValue(Value* v);
 
@@ -157,12 +157,14 @@ public:
 	Value* nget(ustring* n);
 	bool nset(ustring* n, Value* v);
 
-	ustring*& sVal() { return _sVal; }
-	Lines*& tVal() { return _tVal; }
-	Linked*& lVal() { return _lVal; }
-	Value*& vVal() { return _vVal; }
-	Data*& bVal() { return _bVal; }
-	double& dVal() { return _dVal; }
+	inline void*& pVal() { return _pVal; }
+	inline ustring*& sVal() { return _sVal; }
+	inline Lines*& tVal() { return _tVal; }
+	inline Linked*& lVal() { return _lVal; }
+	inline Value*& vVal() { return _vVal; }
+	inline Data*& bVal() { return _bVal; }
+	inline double& dVal() { return _dVal; }
+	inline dvStruct& dValStruct() { return _structVal; }
 
 	explicit operator ustring() const { return asString(); }
 	explicit operator Data() const { return asData(); }
@@ -170,7 +172,7 @@ public:
 	explicit operator double() const { return asDouble(); }
 	explicit operator Uint32() const { return (Uint32)asInt(); }
 	explicit operator Int64() const { return asInt(); }
-	explicit operator int() const { return int(); }
+	explicit operator int() const { return (int)asInt(); }
 	explicit operator bool() const { return asBool(); }
 
 	bool operator ! () { return !(bool)*this; }
@@ -207,6 +209,7 @@ protected:
 	VPROPCD(int, length, INT_MAX);
 	VPROPCD(int, digitsAfterPoint, INT_MAX);
 	VPROPCD(bool, normalMode, true);
+	VPROPLCD(ImageData*, image, nullptr);
 	union
 	{
 		double _minimum = -DBL_MAX;
@@ -325,6 +328,3 @@ double round(double value, int decimalPlaces, bool makeRound);
 NumRetVal scanNumber(ustring* text);
 NumRetVal scanNumber(Lines* text);
 ustring numberFormat(double value, int radix = 10, bool normalMode = false, int afterCount = INT_MAX, double min = -DBL_MAX, double max = DBL_MAX);
-
-#include "Value.cpp"
-#endif

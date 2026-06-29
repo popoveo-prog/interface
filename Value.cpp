@@ -1,6 +1,4 @@
-#ifndef VALUE_CPP
-#define VALUE_CPP
-#include "Value.hpp"
+#pragma once
 
 DataValue::DataValue(const DataValue& dv)
 {
@@ -85,7 +83,7 @@ Array<Value*, false, false, true, true, false, true>* Value::lroot()
 void Value::clear()
 {
 	VALUE_CLASS::clear();
-	if (needLink(_type)) tagFree(_pVal);
+	if (needLink(_type)) tagFree(pVal());
 	_pVal = nullptr;
 	tagSet(&_name, nullptr);
 	_type = deNone;
@@ -94,7 +92,7 @@ void Value::clear()
 void Value::clearWithoutName()
 {
 	VALUE_CLASS::clear();
-	if (needLink(_type)) tagFree(_pVal);
+	if (needLink(_type)) tagFree(pVal());
 	_pVal = nullptr;
 	_type = deNone;
 }
@@ -110,27 +108,30 @@ Value Value::convertFromDouble(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deInt:
-		return Value(static_cast<double>(static_cast<Int64>(_dVal)), deInt);
+		return Value(static_cast<double>((Int64)(((Value*)this)->dVal())), deInt);
 	case deString:
-		return Value(new ustring(numberFormat(_dVal, 10, true)), deString);
+		return Value(new ustring(numberFormat(((Value*)this)->dVal(), 10, true)), deString);
 	case deBool:
-		return Value(_dVal == 0 ? 0.0 : 1.0, deBool);
+		return Value(((Value*)this)->dVal() == 0 ? 0.0 : 1.0, deBool);
 	case deSet:
 	case deTurple:
 	{
 		Value result(nullptr, type);
-		result.add(new Value(_dVal, deDouble));
+		result.add(new Value(((Value*)this)->dVal(), deDouble));
 		return result;
 	}
 	case deData:
 	{
 		Data* b = new Data;
+		double _dVal = ((Value*)this)->dVal();
 		b->count(sizeof(_dVal));
 		memcpy(b->data(), &_dVal, sizeof(_dVal));
 		return Value(b, deData);
 	}
+	case deDouble:
+		return Value(((Value*)this)->dVal(), type);
 	default:
-		return Value(_dVal, type);
+		return Value(nullptr, type);
 	}
 }
 
@@ -141,26 +142,29 @@ Value Value::convertFromInt(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deString:
-		return Value(new ustring(numberFormat(_dVal, 10, false, 0)), deString);
+		return Value(new ustring(numberFormat(((Value*)this)->dVal(), 10, false, 0)), deString);
 	case deBool:
-		return Value(_dVal == 0 ? 0.0 : 1.0, deBool);
+		return Value(((Value*)this)->dVal() == 0 ? 0.0 : 1.0, deBool);
 	case deSet:
 	case deTurple:
 	{
 		Value result(nullptr, type);
-		result.add(new Value(_dVal, deInt));
+		result.add(new Value(((Value*)this)->dVal(), deInt));
 		return result;
 	}
 	case deData:
 	{
-		Int64 i = static_cast<Int64>(_dVal);
+		Int64 i = static_cast<Int64>(((Value*)this)->dVal());
 		Data* b = new Data;
 		b->count(sizeof(i));
 		memcpy(b->data(), &i, sizeof(i));
 		return Value(b, deData);
 	}
+	case deDouble:
+	case deInt:
+		return Value(((Value*)this)->dVal(), type);
 	default:
-		return Value(_dVal, type);
+		return Value(nullptr, type);
 	}
 }
 
@@ -171,24 +175,28 @@ Value Value::convertFromBool(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deString:
-		return Value(new ustring(_dVal == 0 ? sFalse : sTrue), deString);
+		return Value(new ustring(((Value*)this)->dVal() == 0 ? sFalse : sTrue), deString);
 	case deSet:
 	case deTurple:
 	{
 		Value result(nullptr, type);
-		result.add(new Value(_dVal, deBool));
+		result.add(new Value(((Value*)this)->dVal(), deBool));
 		return result;
 	}
 	case deData:
 	{
 		Data* b = new Data;
 		b->count(sizeof(bool));
-		bool i = _dVal == 0 ? false : true;
+		bool i = ((Value*)this)->dVal() == 0 ? false : true;
 		memcpy(b->data(), &i, sizeof(i));
 		return Value(b, deData);
 	}
+	case deInt:
+	case deDouble:
+	case deBool:
+		return Value(((Value*)this)->dVal(), type);
 	default:
-		return Value(_dVal, type);
+		return Value(nullptr, type);
 	}
 }
 
@@ -201,17 +209,18 @@ Value Value::convertFromString(DataTagEnh type, bool copyLink) const
 	case deDouble:
 	case deInt:
 	{
-		double d = (double)scanNumber(_sVal);
+		double d = (double)scanNumber(((Value*)this)->sVal());
 		return Value(d, type);
 	}
 	case deBool:
 	{
-		double d = (double)scanNumber(_sVal) == 0 ? 0 : 1;
+		double d = (double)scanNumber(((Value*)this)->sVal()) == 0 ? 0 : 1;
 		return Value(d, deBool);
 	}
 	case deData:
 	{
 		Data* b = new Data;
+		ustring* _sVal = ((Value*)this)->sVal();
 		if (_sVal && _sVal->count())
 		{
 			int c = _sVal->count() * sizeof(Uint32);
@@ -224,16 +233,24 @@ Value Value::convertFromString(DataTagEnh type, bool copyLink) const
 	case deTurple:
 	{
 		Value result(nullptr, type);
-		result.add(new Value(_sVal ? new ustring(*_sVal) : nullptr, deString));
+		ustring* _sVal = ((Value*)this)->sVal();
+		result.add(new Value(_sVal ? (copyLink ? new ustring(*_sVal) : _sVal) : nullptr, deString));
 		return result;
 	}
 	case deText:
 	{
+		ustring* _sVal = ((Value*)this)->sVal();
 		Lines* t = _sVal ? new Lines(_sVal) : nullptr;
 		return Value(t, deText);
 	}
+	case deString:
+	case deLinked:
+	{
+		ustring* _sVal = ((Value*)this)->sVal();
+		return Value(_sVal ? (copyLink ? new ustring(*_sVal) : _sVal) : nullptr, type);
+	}
 	default:
-		return Value(_sVal ? new ustring(*_sVal) : nullptr, type);
+		return Value(nullptr, type);
 	}
 }
 
@@ -246,24 +263,28 @@ Value Value::convertFromData(DataTagEnh type, bool copyLink) const
 	case deInt:
 	{
 		Int64 d = 0;
+		Data* _bVal = ((Value*)this)->bVal();
 		if (_bVal) _bVal->getdata(0, &d, sizeof(d));
 		return Value(static_cast<double>(d), deInt);
 	}
 	case deDouble:
 	{
 		double d = 0;
+		Data* _bVal = ((Value*)this)->bVal();
 		if (_bVal) _bVal->getdata(0, &d, sizeof(d));
 		return Value(d, deDouble);
 	}
 	case deBool:
 	{
 		bool d = false;
+		Data* _bVal = ((Value*)this)->bVal();
 		if (_bVal) _bVal->getdata(0, &d, sizeof(d));
 		return Value(static_cast<double>(d ? 1 : 0), deBool);
 	}
 	case deString:
 	{
 		ustring* s = new ustring;
+		Data* _bVal = ((Value*)this)->bVal();
 		if (_bVal && _bVal->count())
 		{
 			int c = _bVal->count() / sizeof(Uint32);
@@ -277,12 +298,19 @@ Value Value::convertFromData(DataTagEnh type, bool copyLink) const
 	case deSet:
 	case deTurple:
 	{
+		Data* _bVal = ((Value*)this)->bVal();
 		Value result(nullptr, type);
-		result.add(new Value(_bVal ? new Data(*_bVal) : nullptr, deData));
+		result.add(new Value(_bVal ? (copyLink ? new Data(*_bVal) : _bVal) : nullptr, deData));
 		return result;
 	}
+	case deData:
+	case deLinked:
+	{
+		Data* _bVal = ((Value*)this)->bVal();
+		return Value(_bVal ? (copyLink ? new Data(*_bVal) : _bVal) : nullptr, type);
+	}
 	default:
-		return Value(_bVal ? new Data(*_bVal) : nullptr, type);
+		return Value(nullptr, type);
 	}
 }
 
@@ -307,27 +335,29 @@ Value Value::convertFromSetOrTurple(DataTagEnh type, bool copyLink, bool cloneVa
 		memcpy(b->data(), &d, sizeof(d));
 		return Value(b, deData);
 	}
-	default:
+	case deSet:
+	case deTurple:
 	{
-		// Создаем копию текущего контейнера
 		Value result(nullptr, _type);
 		int c = count();
 		if (c)
 		{
+			Value** d = cloneValue ? new Value*[c] : data();
 			if (cloneValue)
 			{
-				result.count(c);
-				Value** d = result.data(), ** s = _data;
-				for (int i = 0; i < c; i++, d++, s++)
+				for (int i = 0; i < c; i++)
 				{
-					Value* v = new Value(**s);
-					tagSet(d, v);
+					Value* v = at(i);
+					d[i] = v ? v->clone() : nullptr;
 				}
 			}
-			else result.insertInternal(0, data(), c);
+			result.insertInternal(0, data(), c);
+			if (cloneValue) delete[] d;
 		}
 		return result;
 	}
+	default:
+		return Value(nullptr, type);
 	}
 }
 
@@ -338,27 +368,61 @@ Value Value::convertFromLinkedOrImage(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deString:
-		return Value(nullptr, deString);
+	{
+		ustring* s = dynamic_cast<ustring*>(((Value*)this)->lVal());
+		Lines* l;
+		if (!s)
+		{
+			l = dynamic_cast<Lines*>(((Value*)this)->lVal());
+			if (!l) return Value(nullptr, type);
+			s = l->njoin(sEOLn);
+		}
+		else if (copyLink) s = new ustring(*s);
+		return Value(s, deString);
+	}
+	case deText:
+	{
+		ustring* s = dynamic_cast<ustring*>(((Value*)this)->lVal());
+		if (s) return Value(new Lines(s), deText);
+		Lines* l = dynamic_cast<Lines*>(((Value*)this)->lVal());
+		return Value(l && copyLink ? new Lines(*l) : l, deText);
+	}
+	case deImage:
+	{
+		ImageData* id = dynamic_cast<ImageData*>(((Value*)this)->lVal());
+		return Value(id && copyLink ? new ImageData(*id) : id, deString);
+	}
+	case deLinked:
+	{
+		Value result(nullptr, type);
+		Linked* obj = ((Value*)this)->lVal();
+		Linked* target = obj && copyLink ? (Linked*)obj->createInstance() : obj;
+		if (target && copyLink) target->copyFields(obj);
+		return Value(target, deLinked);
+	}
+	case deData:
+	{
+		Data* id = dynamic_cast<Data*>(((Value*)this)->lVal());
+		return Value(id && copyLink ? new Data(*id) : id, deData);
+	}
 	case deSet:
 	case deTurple:
 	{
 		Value result(nullptr, type);
-		result.add(new Value(_lVal, _type));
+		Linked* obj = ((Value*)this)->lVal();
+		Linked* target = obj && copyLink ? (Linked*)obj->createInstance() : obj;
+		if (target && copyLink) target->copyFields(obj);
+		result.add(new Value(target, _type));
 		return result;
 	}
-	case deData:
-		return Value(nullptr, deData);
-	case deBool:
-	case deInt:
-	case deDouble:
-		return Value(0.0, type);
 	default:
-		return Value(_lVal, type);
+		return Value(nullptr, type);
 	}
 }
 
 Value Value::convertFromValue(DataTagEnh type, bool copyLink, bool cloneValue) const
 {
+	Value* _vVal = ((Value*)this)->vVal();
 	if (!_vVal) return Value(nullptr, type);
 	return _vVal->convertTo(type, copyLink, cloneValue);
 }
@@ -370,18 +434,44 @@ Value Value::convertFromText(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deString:
+	{
+		Lines* _tVal = ((Value*)this)->tVal();
 		return Value(_tVal ? _tVal->njoin(sEOLn) : nullptr, deString);
+	}
 	case deSet:
 	case deTurple:
 	{
+		Lines* _tVal = ((Value*)this)->tVal();
 		Value result(nullptr, type);
-		result.add(new Value(_tVal ? new Lines(*_tVal) : nullptr, deText));
+		result.add(new Value(_tVal ? (copyLink ? new Lines(*_tVal) : _tVal) : nullptr, deText));
 		return result;
 	}
 	case deText:
-		return Value(_tVal ? new Lines(*_tVal) : nullptr, type);
+	{
+		Lines* _tVal = ((Value*)this)->tVal();
+		return Value(_tVal ? (copyLink ? new Lines(*_tVal) : _tVal) : nullptr, type);
 	}
-	return Value(0.0, deDouble);
+	case deData:
+	{
+		Data* b = new Data;
+		Lines* _tVal = ((Value*)this)->tVal();
+		ustring _sVal(_tVal ? _tVal->join(sEOLn) : "");
+		if (_sVal.count())
+		{
+			int c = _sVal.count() * sizeof(Uint32);
+			b->length(c);
+			memcpy(b->data(), _sVal.data(), c);
+		}
+		return Value(b, deData);
+	}
+	case deLinked:
+	{
+		Lines* l = ((Value*)this)->tVal();
+		return Value(l && copyLink ? new Lines(*l) : l, type);
+	}
+	default:
+		return Value(nullptr, type);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------------
@@ -395,27 +485,30 @@ Value* Value::nconvertFromDouble(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return new Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deInt:
-		return new Value(static_cast<double>(static_cast<Int64>(_dVal)), deInt);
+		return new Value(static_cast<double>((Int64)(((Value*)this)->dVal())), deInt);
 	case deString:
-		return new Value(new ustring(numberFormat(_dVal, 10, true)), deString);
+		return new Value(new ustring(numberFormat(((Value*)this)->dVal(), 10, true)), deString);
 	case deBool:
-		return new Value(_dVal == 0 ? 0.0 : 1.0, deBool);
+		return new Value(((Value*)this)->dVal() == 0 ? 0.0 : 1.0, deBool);
 	case deSet:
 	case deTurple:
 	{
 		Value* result = new Value(nullptr, type);
-		result->add(new Value(_dVal, deDouble));
+		result->add(new Value(((Value*)this)->dVal(), deDouble));
 		return result;
 	}
 	case deData:
 	{
 		Data* b = new Data;
+		double _dVal = ((Value*)this)->dVal();
 		b->count(sizeof(_dVal));
 		memcpy(b->data(), &_dVal, sizeof(_dVal));
 		return new Value(b, deData);
 	}
+	case deDouble:
+		return new Value(((Value*)this)->dVal(), type);
 	default:
-		return new Value(_dVal, type);
+		return new Value(nullptr, type);
 	}
 }
 
@@ -426,26 +519,29 @@ Value* Value::nconvertFromInt(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return new Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deString:
-		return new Value(new ustring(numberFormat(_dVal, 10, false, 0)), deString);
+		return new Value(new ustring(numberFormat(((Value*)this)->dVal(), 10, false, 0)), deString);
 	case deBool:
-		return new Value(_dVal == 0 ? 0.0 : 1.0, deBool);
+		return new Value(((Value*)this)->dVal() == 0 ? 0.0 : 1.0, deBool);
 	case deSet:
 	case deTurple:
 	{
 		Value* result = new Value(nullptr, type);
-		result->add(new Value(_dVal, deInt));
+		result->add(new Value(((Value*)this)->dVal(), deInt));
 		return result;
 	}
 	case deData:
 	{
-		Int64 i = static_cast<Int64>(_dVal);
+		Int64 i = static_cast<Int64>(((Value*)this)->dVal());
 		Data* b = new Data;
 		b->count(sizeof(i));
 		memcpy(b->data(), &i, sizeof(i));
 		return new Value(b, deData);
 	}
+	case deDouble:
+	case deInt:
+		return new Value(((Value*)this)->dVal(), type);
 	default:
-		return new Value(_dVal, type);
+		return new Value(nullptr, type);
 	}
 }
 
@@ -456,24 +552,28 @@ Value* Value::nconvertFromBool(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return new Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deString:
-		return new Value(new ustring(_dVal == 0 ? sFalse : sTrue), deString);
+		return new Value(new ustring(((Value*)this)->dVal() == 0 ? sFalse : sTrue), deString);
 	case deSet:
 	case deTurple:
 	{
 		Value* result = new Value(nullptr, type);
-		result->add(new Value(_dVal, deBool));
+		result->add(new Value(((Value*)this)->dVal(), deBool));
 		return result;
 	}
 	case deData:
 	{
 		Data* b = new Data;
 		b->count(sizeof(bool));
-		bool i = _dVal == 0 ? false : true;
+		bool i = ((Value*)this)->dVal() == 0 ? false : true;
 		memcpy(b->data(), &i, sizeof(i));
 		return new Value(b, deData);
 	}
+	case deInt:
+	case deDouble:
+	case deBool:
+		return new Value(((Value*)this)->dVal(), type);
 	default:
-		return new Value(_dVal, type);
+		return new Value(nullptr, type);
 	}
 }
 
@@ -485,12 +585,19 @@ Value* Value::nconvertFromString(DataTagEnh type, bool copyLink) const
 		return new Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deDouble:
 	case deInt:
-		return new Value((double)scanNumber(_sVal), type);
+	{
+		double d = (double)scanNumber(((Value*)this)->sVal());
+		return new Value(d, type);
+	}
 	case deBool:
-		return new Value((double)scanNumber(_sVal) == 0 ? 0 : 1, deBool);
+	{
+		double d = (double)scanNumber(((Value*)this)->sVal()) == 0 ? 0 : 1;
+		return new Value(d, deBool);
+	}
 	case deData:
 	{
 		Data* b = new Data;
+		ustring* _sVal = ((Value*)this)->sVal();
 		if (_sVal && _sVal->count())
 		{
 			int c = _sVal->count() * sizeof(Uint32);
@@ -503,23 +610,29 @@ Value* Value::nconvertFromString(DataTagEnh type, bool copyLink) const
 	case deTurple:
 	{
 		Value* result = new Value(nullptr, type);
-		result->add(new Value(_sVal ? new ustring(*_sVal) : nullptr, deString));
+		ustring* _sVal = ((Value*)this)->sVal();
+		result->add(new Value(_sVal ? (copyLink ? new ustring(*_sVal) : _sVal) : nullptr, deString));
 		return result;
 	}
 	case deText:
 	{
-		Lines* t = new Lines(_sVal);
+		ustring* _sVal = ((Value*)this)->sVal();
+		Lines* t = _sVal ? new Lines(_sVal) : nullptr;
 		return new Value(t, deText);
 	}
+	case deString:
+	case deLinked:
+	{
+		ustring* _sVal = ((Value*)this)->sVal();
+		return new Value(_sVal ? (copyLink ? new ustring(*_sVal) : _sVal) : nullptr, type);
+	}
 	default:
-		return new Value(_sVal ? new ustring(*_sVal) : nullptr, type);
+		return new Value(nullptr, type);
 	}
 }
 
 Value* Value::nconvertFromData(DataTagEnh type, bool copyLink) const
 {
-	if (!_bVal) return new Value();
-
 	switch (type)
 	{
 	case deValue:
@@ -527,24 +640,28 @@ Value* Value::nconvertFromData(DataTagEnh type, bool copyLink) const
 	case deInt:
 	{
 		Int64 d = 0;
+		Data* _bVal = ((Value*)this)->bVal();
 		if (_bVal) _bVal->getdata(0, &d, sizeof(d));
 		return new Value(static_cast<double>(d), deInt);
 	}
 	case deDouble:
 	{
 		double d = 0;
+		Data* _bVal = ((Value*)this)->bVal();
 		if (_bVal) _bVal->getdata(0, &d, sizeof(d));
 		return new Value(d, deDouble);
 	}
 	case deBool:
 	{
 		bool d = false;
+		Data* _bVal = ((Value*)this)->bVal();
 		if (_bVal) _bVal->getdata(0, &d, sizeof(d));
 		return new Value(static_cast<double>(d ? 1 : 0), deBool);
 	}
 	case deString:
 	{
 		ustring* s = new ustring;
+		Data* _bVal = ((Value*)this)->bVal();
 		if (_bVal && _bVal->count())
 		{
 			int c = _bVal->count() / sizeof(Uint32);
@@ -558,12 +675,19 @@ Value* Value::nconvertFromData(DataTagEnh type, bool copyLink) const
 	case deSet:
 	case deTurple:
 	{
+		Data* _bVal = ((Value*)this)->bVal();
 		Value* result = new Value(nullptr, type);
-		result->add(new Value(_bVal ? new Data(*_bVal) : nullptr, deData));
+		result->add(new Value(_bVal ? (copyLink ? new Data(*_bVal) : _bVal) : nullptr, deData));
 		return result;
 	}
+	case deData:
+	case deLinked:
+	{
+		Data* _bVal = ((Value*)this)->bVal();
+		return new Value(_bVal ? (copyLink ? new Data(*_bVal) : _bVal) : nullptr, type);
+	}
 	default:
-		return new Value(_bVal ? new Data(*_bVal) : nullptr, type);
+		return new Value(nullptr, type);
 	}
 }
 
@@ -588,26 +712,29 @@ Value* Value::nconvertFromSetOrTurple(DataTagEnh type, bool copyLink, bool clone
 		memcpy(b->data(), &d, sizeof(d));
 		return new Value(b, deData);
 	}
-	default:
+	case deSet:
+	case deTurple:
 	{
 		Value* result = new Value(nullptr, _type);
 		int c = count();
 		if (c)
 		{
+			Value** d = cloneValue ? new Value * [c] : data();
 			if (cloneValue)
 			{
-				result->count(c);
-				Value** d = result->data(), ** s = _data;
-				for (int i = 0; i < c; i++, d++, s++)
+				for (int i = 0; i < c; i++)
 				{
-					Value* v = new Value(**s);
-					tagSet(d, v);
+					Value* v = at(i);
+					d[i] = v ? v->clone() : nullptr;
 				}
 			}
-			else result->insertInternal(0, data(), c);
+			result->insertInternal(0, data(), c);
+			if (cloneValue) delete[] d;
 		}
 		return result;
 	}
+	default:
+		return new Value(nullptr, type);
 	}
 }
 
@@ -618,23 +745,61 @@ Value* Value::nconvertFromLinkedOrImage(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return new Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deString:
-		return new Value(nullptr, deString);
+	{
+		ustring* s = dynamic_cast<ustring*>(((Value*)this)->lVal());
+		Lines* l;
+		if (!s)
+		{
+			l = dynamic_cast<Lines*>(((Value*)this)->lVal());
+			if (!l) return new Value(nullptr, type);
+			s = l->njoin(sEOLn);
+		}
+		else if (copyLink) s = new ustring(*s);
+		return new Value(s, deString);
+	}
+	case deText:
+	{
+		ustring* s = dynamic_cast<ustring*>(((Value*)this)->lVal());
+		if (s) return new Value(new Lines(s), deText);
+		Lines* l = dynamic_cast<Lines*>(((Value*)this)->lVal());
+		return new Value(l && copyLink ? new Lines(*l) : l, deText);
+	}
+	case deImage:
+	{
+		ImageData* id = dynamic_cast<ImageData*>(((Value*)this)->lVal());
+		return new Value(id && copyLink ? new ImageData(*id) : id, deString);
+	}
+	case deLinked:
+	{
+		Value result(nullptr, type);
+		Linked* obj = ((Value*)this)->lVal();
+		Linked* target = obj && copyLink ? (Linked*)obj->createInstance() : obj;
+		if (target && copyLink) target->copyFields(obj);
+		return new Value(target, deLinked);
+	}
+	case deData:
+	{
+		Data* id = dynamic_cast<Data*>(((Value*)this)->lVal());
+		return new Value(id && copyLink ? new Data(*id) : id, deData);
+	}
 	case deSet:
 	case deTurple:
 	{
 		Value* result = new Value(nullptr, type);
-		if (_lVal) result->add(new Value(_lVal, _type));
+		Linked* obj = ((Value*)this)->lVal();
+		Linked* target = obj && copyLink ? (Linked*)obj->createInstance() : obj;
+		if (target && copyLink) target->copyFields(obj);
+		result->add(new Value(target, _type));
 		return result;
 	}
-	case deData:
-		return new Value(nullptr, deData);
 	default:
-		return new Value(_lVal, _type);
+		return new Value(nullptr, type);
 	}
 }
 
 Value* Value::nconvertFromValue(DataTagEnh type, bool copyLink, bool cloneValue) const
 {
+	Value* _vVal = ((Value*)this)->vVal();
 	if (!_vVal) return new Value(nullptr, type);
 	return _vVal->nconvertTo(type, copyLink, cloneValue);
 }
@@ -646,16 +811,43 @@ Value* Value::nconvertFromText(DataTagEnh type, bool copyLink) const
 	case deValue:
 		return new Value(const_cast<Value*>(copyLink ? this : clone()), deValue);
 	case deString:
+	{
+		Lines* _tVal = ((Value*)this)->tVal();
 		return new Value(_tVal ? _tVal->njoin(sEOLn) : nullptr, deString);
+	}
 	case deSet:
 	case deTurple:
 	{
+		Lines* _tVal = ((Value*)this)->tVal();
 		Value* result = new Value(nullptr, type);
-		result->add(new Value(_tVal ? new Lines(*_tVal) : nullptr, deText));
+		result->add(new Value(_tVal ? (copyLink ? new Lines(*_tVal) : _tVal) : nullptr, deText));
 		return result;
 	}
+	case deText:
+	{
+		Lines* _tVal = ((Value*)this)->tVal();
+		return new Value(_tVal ? (copyLink ? new Lines(*_tVal) : _tVal) : nullptr, type);
+	}
+	case deData:
+	{
+		Data* b = new Data;
+		Lines* _tVal = ((Value*)this)->tVal();
+		ustring _sVal(_tVal ? _tVal->join(sEOLn) : "");
+		if (_sVal.count())
+		{
+			int c = _sVal.count() * sizeof(Uint32);
+			b->length(c);
+			memcpy(b->data(), _sVal.data(), c);
+		}
+		return new Value(b, deData);
+	}
+	case deLinked:
+	{
+		Lines* l = ((Value*)this)->tVal();
+		return new Value(l && copyLink ? new Lines(*l) : l, type);
+	}
 	default:
-		return new Value(_tVal ? new Lines(*_tVal) : nullptr, type);
+		return new Value(nullptr, type);
 	}
 }
 
@@ -668,12 +860,13 @@ Value Value::convertTo(DataTagEnh type, bool copyLink, bool cloneValue) const
 	if (_type == type) 
 	{
 		// Возвращаем копию текущего объекта
-		return Value(*this);
+		return *this;
 	}
 
 	if (type == deText && _type == deString) 
 	{
 		// Специальный случай: String -> Text
+		ustring* _sVal = ((Value*)this)->sVal();
 		Lines* t = _sVal ? new Lines(_sVal) : nullptr;
 		return Value(t, deText);
 	}
@@ -681,6 +874,7 @@ Value Value::convertTo(DataTagEnh type, bool copyLink, bool cloneValue) const
 	if (type == deString && _type == deText) 
 	{
 		// Специальный случай: Text -> String
+		Lines* _tVal = ((Value*)this)->tVal();
 		return Value(_tVal ? _tVal->njoin(sEOLn) : nullptr, deString);
 	}
 
@@ -715,7 +909,7 @@ Value Value::convertTo(DataTagEnh type, bool copyLink, bool cloneValue) const
 		case deBool:
 			return Value(0.0, type);
 		case deString:
-			return Value(new ustring);
+			return Value(new ustring, type);
 		case deData:
 			return Value(new Data, type);
 		case deText:
@@ -732,12 +926,13 @@ Value* Value::nconvertTo(DataTagEnh type, bool copyLink, bool cloneValue) const
 	if (_type == type) 
 	{
 		// Возвращаем клон текущего объекта
-		return new Value(*this);
+		return cloneValue ? new Value(*this) : (Value*)this;
 	}
 
 	if (type == deText && _type == deString) 
 	{
 		// Специальный случай: String -> Text
+		ustring* _sVal = ((Value*)this)->sVal();
 		Lines* t = _sVal ? new Lines(_sVal) : nullptr;
 		return new Value(t, deText);
 	}
@@ -745,6 +940,7 @@ Value* Value::nconvertTo(DataTagEnh type, bool copyLink, bool cloneValue) const
 	if (type == deString && _type == deText) 
 	{
 		// Специальный случай: Text -> String
+		Lines* _tVal = ((Value*)this)->tVal();
 		return new Value(_tVal ? _tVal->njoin(sEOLn) : nullptr, deString);
 	}
 
@@ -779,7 +975,7 @@ Value* Value::nconvertTo(DataTagEnh type, bool copyLink, bool cloneValue) const
 		case deBool:
 			return new Value(0.0, type);
 		case deString:
-			return new Value(new ustring);
+			return new Value(new ustring, type);
 		case deData:
 			return new Value(new Data, type);
 		case deText:
@@ -1010,6 +1206,7 @@ DataTag* DataTag::ntoTurple(bool copyLink, bool cloneValue) const
 
 void Value::internalInit(const char* c)
 {
+	_type = deString;
 	_sVal = new ustring(c);
 	tagLink(_sVal);
 }
@@ -1018,6 +1215,7 @@ void Value::internalInit(double v, DataTagEnh type)
 {
 	_type = type;
 	_dVal = v;
+	if (_type == deTurple) isSorting(true);
 }
 
 void Value::internalInit(Linked* l, DataTagEnh type)
@@ -1025,8 +1223,9 @@ void Value::internalInit(Linked* l, DataTagEnh type)
 	if (l == this) tagSet(&l, ((Value*)l)->clone());
 	_type = type;
 	_lVal = l;
-	if (type == deValue && l) ((Value*)l)->lroot()->add(this);
 	tagLink(_lVal);
+	if (type == deValue && l) ((Value*)l)->lroot()->add(this);
+	if (_type == deTurple) isSorting(true);
 }
 
 Value vZero;
@@ -1042,18 +1241,18 @@ void Value::internalInit(const Value& vv, bool copyLink, bool cloneValue)
 	case deBool:
 	case deInt:
 	case deDouble:
-		_dVal = v->_dVal;
+		_dVal = v->dVal();
 		break;
 	case deString:
-		_pVal = v->_sVal ? new ustring(*v->_sVal) : nullptr;
+		_pVal = v->sVal() ? new ustring(*v->sVal()) : nullptr;
 		tagLink(_pVal);
 		break;
 	case deText:
-		_pVal = v->_tVal ? new Lines(*v->_tVal) : nullptr;
+		_pVal = v->tVal() ? new Lines(*v->tVal()) : nullptr;
 		tagLink(_pVal);
 		break;
 	case deData:
-		_pVal = v->_bVal ? new Data(*v->_bVal) : nullptr;
+		_pVal = v->bVal() ? new Data(*v->bVal()) : nullptr;
 		tagLink(_pVal);
 		break;
 	case deLinked:
@@ -1081,17 +1280,22 @@ void Value::internalInit(const Value& vv, bool copyLink, bool cloneValue)
 		int c = v->count();
 		if (c)
 		{
+			Value** d = data(), **s = v->data();
 			if (cloneValue)
 			{
 				count(c);
-				Value** d = data(), ** s = v->data();
 				for (int i = 0; i < c; i++, d++, s++)
 				{
 					Value* v = new Value(**s);
 					tagSet(d, v);
 				}
 			}
-			else insertInternal(0, v->data(), c);
+			else
+			{
+				length(c);
+				copyPtr(d, s, c);
+				initPtr(d, c);
+			}
 		}
 		break;
 	}
@@ -1131,7 +1335,7 @@ Value::~Value()
 
 Value Value::value()
 {
-	return _type == deValue ? (_vVal ? *_vVal->lvalue() : Value()) : *this;
+	return _type == deValue ? (vVal() ? *vVal()->lvalue() : Value()) : *this;
 }
 
 int Value::indexValue(Value* v)
@@ -1146,6 +1350,7 @@ Value Value::get(int i)
 {
 	if (_type == deText)
 	{
+		Lines* _tVal = tVal();
 		ustring* s = _tVal && (i >= 0 && i < _tVal->count()) ? new ustring(*_tVal->at(i)) : nullptr;
 		return Value(s, deString);
 	}
@@ -1162,13 +1367,13 @@ Value Value::get(int i)
 	}
 	if (_type == deString)
 	{
-		ustring* s = _sVal;
+		ustring* s = sVal();
 		if (!s || i < 0) return Value((double)0, deInt);
 		return new Value(static_cast<double>(s->at(i)), deInt);
 	}
 	if (_type == deData)
 	{
-		Data* d = (Data*)_pVal;
+		Data* d = (Data*)pVal();
 		if (!d || i < 0) return Value((double)0, deValue);
 		return new Value(static_cast<double>(d->at(i)), deDouble);
 	}
@@ -1179,6 +1384,7 @@ Value* Value::nget(int i)
 {
 	if (_type == deText)
 	{
+		Lines* _tVal = tVal();
 		ustring* s = _tVal && (i >= 0 && i < _tVal->count()) ? new ustring(*_tVal->at(i)) : nullptr;
 		return s ? new Value(s, deString) : nullptr;
 	}
@@ -1195,13 +1401,13 @@ Value* Value::nget(int i)
 	}
 	if (_type == deString)
 	{
-		ustring* s = _sVal;
+		ustring* s = sVal();
 		if (!s || i < 0) return nullptr;
 		return new Value(static_cast<double>(s->at(i)), deInt);
 	}
 	if (_type == deData)
 	{
-		Data* d = (Data*)_pVal;
+		Data* d = bVal();
 		if (!d || i < 0) return nullptr;
 		return new Value(static_cast<double>(d->at(i)), deDouble);
 	}
@@ -1212,15 +1418,15 @@ bool Value::nset(int i, Value* v)
 {
 	if (_type == deText)
 	{
-		Lines* l = _tVal;
+		Lines* l = tVal();
 		if (!l || i < 0) return false;
 		Value x = v->toString();
-		l->at(i, x._sVal ? x._sVal : new ustring());
+		l->at(i, x.sVal() ? x.sVal() : new ustring());
 		return true;
 	}
 	if (_type == deData)
 	{
-		Data* d = _bVal;
+		Data* d = bVal();
 		if (!d || i < 0) return false;
 		if (d) d->at(i, static_cast<char>(v->asDouble())); else return false;
 		return true;
@@ -1238,6 +1444,7 @@ bool Value::nset(int i, Value* v)
 	}
 	if (_type == deString)
 	{
+		ustring* _sVal = sVal();
 		if (!_sVal || i < 0) return false;
 		_sVal->at(i, static_cast<Uint32>(v->asDouble()));
 		return true;
@@ -1348,6 +1555,7 @@ ustring* Value::nasTitle() const
 	if (_type == deValue) return _vVal ? _vVal->nasTitle() : new ustring();
 	if (_type == deLinked)
 	{
+		Linked* _lVal = ((Value*)this)->lVal();
 		DataValue* v = dynamic_cast<DataValue*>(_lVal);
 		if (v && v->hasValue()) return v->value()->nasTitle();
 		return new ustring();
@@ -1360,18 +1568,19 @@ ustring* Value::nasTitle() const
 		return s;
 	}
 	Value x = convertTo(deString);
-	ustring* res = x._sVal;
+	ustring* res = x.sVal();
 	x._sVal = nullptr;
-	res->dirZeroLink();
+	if (res) res->dirZeroLink();
 	return res;
 }
 
 ustring Value::asTitle() const
 {
+	Value* _vVal = ((Value*)this)->vVal();
 	if (_type == deValue) return _vVal ? _vVal->asTitle() : ustring();
 	if (_type == deLinked)
 	{
-		DataValue* v = dynamic_cast<DataValue*>(_lVal);
+		DataValue* v = dynamic_cast<DataValue*>(((Value*)this)->lVal());
 		if (v && v->hasValue()) return v->value()->asTitle();
 		return ustring();
 	}
@@ -1387,7 +1596,7 @@ ustring Value::asTitle() const
 
 Lines* Value::nasTitleLines() const
 {
-	if (_type == deText) return new Lines(*_tVal);
+	if (_type == deText) return new Lines(*((Value*)this)->tVal());
 	ustring* title = nasTitle();
 	Lines* res = new Lines(title);
 	tagFree(title);
@@ -1396,7 +1605,7 @@ Lines* Value::nasTitleLines() const
 
 Lines Value::asTitleLines() const
 {
-	if (_type == deText) return Lines(*_tVal);
+	if (_type == deText) return Lines(*((Value*)this)->tVal());
 	ustring* title = nasTitle();
 	Lines res(title);
 	tagFree(title);
@@ -1412,10 +1621,10 @@ ustring Value::asString() const
 ustring* Value::nasString() const
 {
 	Value* v = ntoString();
-	ustring* res = v->_sVal;
+	ustring* res = v->sVal();
 	v->_sVal = nullptr;
 	delete v;
-	res->dirZeroLink();
+	if (res) res->dirZeroLink();
 	return res;
 }
 
@@ -1428,20 +1637,20 @@ Lines Value::asLines() const
 Lines* Value::nasLines() const
 {
 	Value* v = ntoText();
-	Lines* res = v->_tVal;
+	Lines* res = v->tVal();
 	v->_tVal = nullptr;
 	delete v;
-	res->dirZeroLink();
+	if (res) res->dirZeroLink();
 	return res;
 }
 
 Data* Value::nasData() const
 {
 	Value* v = ntoData();
-	Data* res = v->_bVal;
+	Data* res = v->bVal();
 	v->_bVal = nullptr;
 	delete v;
-	res->dirZeroLink();
+	if (res) res->dirZeroLink();
 	return res;
 }
 
@@ -1491,23 +1700,24 @@ void Value::saveFieldsInternal(ustring& buffer, int tab, LSArray* classes) const
 	switch (_type)
 	{
 	case deString:
-		saveClass<ustring*>(buffer, tab, "sVal", _sVal, classes);
+		saveClass<ustring*>(buffer, tab, "sVal", ((Value*)this)->sVal(), classes);
 		break;
 	case deText:
-		saveClass<Lines*>(buffer, tab, "tVal", _tVal, classes);
+		saveClass<Lines*>(buffer, tab, "tVal", ((Value*)this)->tVal(), classes);
 		break;
 	case deData:
-		saveClass<Data*>(buffer, tab, "bVal", _bVal, classes);
+		saveClass<Data*>(buffer, tab, "bVal", ((Value*)this)->bVal(), classes);
 		break;
 	case deValue:
-		saveClass<Value*>(buffer, tab, "vVal", _vVal, classes);
+		saveClass<Value*>(buffer, tab, "vVal", ((Value*)this)->vVal(), classes);
 		break;
 	case deLinked:
-		saveClass<Linked*>(buffer, tab, "lVal", _lVal, classes);
+		saveClass<Linked*>(buffer, tab, "lVal", ((Value*)this)->lVal(), classes);
 		break;
 	case deBool:
 	case deDouble:
 	case deInt:
+		dvStruct& _structVal = ((Value*)this)->dValStruct();
 		saveUInt(buffer, tab, "dVal_a", _structVal.a);
 		saveUInt(buffer, tab, "dVal_b", _structVal.b);
 		break;
@@ -1529,12 +1739,13 @@ void Value::copyFields(const void* a)
 	case deLinked:
 	{
 		Linked* l = nullptr;
-		if (v->_lVal)
+		Linked* _lVal = v->lVal();
+		if (_lVal)
 		{
-			l = (Linked*)v->_lVal->createInstance();
-			l->copyFields(v->_lVal);
+			l = (Linked*)_lVal->createInstance();
+			l->copyFields(_lVal);
 		}
-		tagSet(&_lVal, l);
+		tagSet(&this->_lVal, l);
 		break;
 	}
 	case deBool:
@@ -1615,6 +1826,7 @@ void DataTag::thisClear()
 	tagSet(&_lines, nullptr);
 	tagSet(&_vTrue, nullptr);
 	tagSet(&_vFalse, nullptr);
+	tagSet(&_image, nullptr);
 }
 
 void DataTag::update()
@@ -1638,6 +1850,7 @@ void DataTag::thisInit(const DataTag& vv)
 	if (v == this) return;
 	tagSet(&_vTrue, v->_vTrue);
 	tagSet(&_vFalse, v->_vFalse);
+	tagSet(&_image, v->_image);
 	_length = v->_length;
 	_digitsAfterPoint = v->_digitsAfterPoint;
 	_normalMode = v->_normalMode;
@@ -1650,8 +1863,8 @@ void DataTag::thisInit(const DataTag& vv)
 ustring* DataTag::nasTitle() const
 {
 	ustring* s;
-	if ((deNumber & _type) != 0) s = new ustring(numberFormat(_dVal, radix(), normalMode(), digitsAfterPoint(), minimum(), maximum()));
-	else if (_type == deBool) s = new ustring(_dVal != 0 ? *vTrue() : *vFalse());
+	if ((deNumber & _type) != 0) s = new ustring(numberFormat(((Value*)this)->dVal(), radix(), normalMode(), digitsAfterPoint(), minimum(), maximum()));
+	else if (_type == deBool) s = new ustring(((Value*)this)->dVal() != 0 ? *vTrue() : *vFalse());
 	else s = Value::nasTitle();
 	if (_length > 0 && s->count() > _length) s->count(_length);
 	return s;
@@ -1660,8 +1873,8 @@ ustring* DataTag::nasTitle() const
 ustring DataTag::asTitle() const
 {
 	ustring s;
-	if ((deNumber & _type) != 0) s = numberFormat(_dVal, radix(), normalMode(), digitsAfterPoint(), minimum(), maximum());
-	else if (_type == deBool) s = ustring(_dVal != 0 ? *vTrue() : *vFalse());
+	if ((deNumber & _type) != 0) s = numberFormat(((Value*)this)->dVal(), radix(), normalMode(), digitsAfterPoint(), minimum(), maximum());
+	else if (_type == deBool) s = ustring(((Value*)this)->dVal() != 0 ? *vTrue() : *vFalse());
 	else s = Value::asTitle();
 	return s;
 }
@@ -1785,20 +1998,18 @@ DataTag::~DataTag()
 	tagFree(_vTrue);
 	tagFree(_vFalse);
 	tagFree(_lines);
+	tagFree(_image);
 }
 
 Lines* DataTag::lines()
 {
-	if (!_lines)
-	{
-		tagSet(&_lines, new Lines);
-		_lines->history(new History);
-	}
+	if (!_lines) update();
 	return _lines;
 }
 
 void DataTag::lines(Lines* l, bool saveHistory, Vector2I se, Vector2I ss, bool square, bool insertMode)
 {
+	if (l == _lines) return;
 	if (_lines && (!_lines->history() || !saveHistory))
 	{
 		tagSet(&_lines, l);
@@ -1824,6 +2035,7 @@ void DataTag::lines(Lines* l, bool saveHistory, Vector2I se, Vector2I ss, bool s
 		_lines->operNew(hoIns, i, l->at(i));
 		_lines->insert(i, l->at(i));
 	}
+	validate();
 	_lines->eventEnd(Z_V2I, Z_V2I, square, insertMode);
 }
 
@@ -1848,7 +2060,7 @@ void DataTag::validate()
 	tagLink(h);
 	if (t == deText)
 	{
-		setValue(new Lines(*_lines), deText);
+		setValue(_lines->clone(), deText);
 	}
 	else if (t == deBool)
 	{
@@ -1892,6 +2104,7 @@ void DataTag::copyFields(const void* a)
 	tagSet(&_vTrue, !dt->_vTrue || dt->_vTrue->_global ? dt->_vTrue : new ustring(*dt->_vTrue));
 	tagSet(&_vFalse, !dt->_vFalse || dt->_vFalse->_global ? dt->_vFalse : new ustring(*dt->_vFalse));
 	tagSet(&_lines, new Lines(*dt->_lines));
+	tagSet(&_image, dt->_image);
 }
 
 void DataTag::saveFields(ustring& buffer, int tab, LSArray* classes) const
@@ -1910,6 +2123,7 @@ void DataTag::saveFields(ustring& buffer, int tab, LSArray* classes) const
 	saveClass<ustring*>(buffer, tab, "vTrue", _vTrue, classes);
 	saveClass<ustring*>(buffer, tab, "vFalse", _vFalse, classes);
 	saveClass<Lines*>(buffer, tab, "lines", _lines, classes);
+	saveClass<ImageData*>(buffer, tab, "image", _image, classes);
 }
 
 bool DataTag::loadFields(JSONData* data, LS2Array* classes)
@@ -1936,7 +2150,8 @@ bool DataTag::loadFields(JSONData* data, LS2Array* classes)
 	Lines* l;
 	if (!loadClass<Lines*>(l, data, "lines", classes)) return false;
 	tagSet(&_lines, l);
+	ImageData* im;
+	if (!loadClass<ImageData*>(im, data, "image", classes)) return false;
+	tagSet(&_image, l);
 	return true;
 }
-
-#endif

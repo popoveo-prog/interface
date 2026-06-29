@@ -1,5 +1,4 @@
-﻿#ifndef Dim_hpp
-#define Dim_hpp
+﻿#pragma once
 
 //Мои контейнеры
 
@@ -104,7 +103,7 @@ ARRAY_TEMPLATE class Array : public std::conditional_t<linkedClass, Linked, Base
 		virtual int findInternal(const T& a, int from, int to, int dir) const noexcept;
 		virtual int findInternal(const T* ptr, int count, int from, int to, int n, int dir) const noexcept;
 		virtual int compareObj(const T& a, const T& b) const { if constexpr (sortedArray) return _compare ? _compare(a, b) : stdCompare(a, b); else return stdCompare(a, b); }
-		int indexSortInternal(const T& value, int from, int to, int dir) const noexcept requires(sortedArray);
+		int indexSortInternal(const T& value, int from, int to, int dir, Compare* cmpFirst = nullptr) const noexcept requires(sortedArray);
 		virtual T onGetData(T obj) const { return obj; }
 		virtual bool onSetData(int idx, T obj) { return false; }
 	public:
@@ -161,10 +160,9 @@ ARRAY_TEMPLATE class Array : public std::conditional_t<linkedClass, Linked, Base
 			{
 				if constexpr (linkedArray && IsLinked<T>) clearPtr(_data, _count);
 				delete[] _data;
-				tagSet(&_name, nullptr);
+				if constexpr (nameableClass) tagSet(&_name, nullptr);
 				constructor(x);
 				x.setDataNullPtr();
-				x.setFillNullPtr();
 			}
 		}
 	public:
@@ -176,7 +174,6 @@ ARRAY_TEMPLATE class Array : public std::conditional_t<linkedClass, Linked, Base
 		bool isAscending() const noexcept requires(sortedArray) { return _isAscending; }
 		bool isSorting() const noexcept requires(sortedArray) { return _isSorting; }
 		bool isOnlyUnique() const noexcept requires(sortedArray) { return _isOnlyUnique; }
-
 		void root(T root) noexcept requires (rootableClass && std::is_pointer_v<T>&& std::is_class_v<std::remove_pointer_t<T>>) { _root = root; }
 		void name(ustring* name) noexcept requires(nameableClass) { tagSet(&_name, name); }
 		void name(const char* name) noexcept requires(nameableClass);
@@ -212,6 +209,7 @@ ARRAY_TEMPLATE class Array : public std::conditional_t<linkedClass, Linked, Base
 		virtual void copyPtr(T& dest, const T& src) noexcept;
 		virtual void copyPtr(T* dest, const T* src, int count) noexcept;
 		virtual void xchgPtr(T& dest, T& src) noexcept;
+		virtual void xchgPtr(int i, int j) noexcept;
 
 		Array(std::initializer_list<T> init, bool global = false) requires(linkedClass)
 		{
@@ -246,11 +244,11 @@ ARRAY_TEMPLATE class Array : public std::conditional_t<linkedClass, Linked, Base
 			constructor();
 			init(a, b);
 		}
-		virtual ~Array() noexcept 
+		virtual ~Array() noexcept
 		{ 
 			clear();
 			if constexpr (nameableClass) tagFree(_name);
-			if constexpr (IsLinked<T>) clearPtr(_fill);
+			if constexpr (linkedArray && IsLinked<T>) clearPtr(_fill);
 			if constexpr (linkedArray && IsLinked<T>) tagFree(&_fill);
 		}
 
@@ -267,14 +265,14 @@ ARRAY_TEMPLATE class Array : public std::conditional_t<linkedClass, Linked, Base
 		int getdata(int pos, void* ptr, int count = 1) noexcept;
 		bool insert(int pos, T* ptr, int count = 1, int dir = 0) noexcept;
 		bool insert(int pos, const T& a, int dir = 0) noexcept { return insert(pos, (T*)&a, 1, dir); }
-		bool insert(int pos, const ARRAY_TYPE& a, int dir = 0) noexcept { if (!&a) return false; return insert(pos, a._data, a._count, dir); }
+		bool insert(int pos, const ARRAY_TYPE& a, int dir = 0) noexcept { return insert(pos, a._data, a._count, dir); }
 		bool add(const T& a, int dir = 0) noexcept { return insert(_count, (T*)&a, 1, dir); }
 		int remove(int pos, int count = 1) noexcept;
 		int find(const T& a, int from = 0, int to = -1, int dir = 0) const noexcept;
 		int find(const T* ptr, int count, int from = 0, int to = -1, int n = 1, int dir = 1) const noexcept;
 		int find(const ARRAY_TYPE& a, int pos = 0, int count = -1, int from = 0, int to = -1, int n = 1, int dir = 1) const noexcept;
 		int remove(const T& a, int dir = 1) noexcept;
-		int indexSort(const T& value, int from = 0, int to = -1, int dir = 0) noexcept requires(sortedArray);
+		int indexSort(const T& value, int from = 0, int to = -1, int dir = 0, Compare* cmpFirst = nullptr) noexcept requires(sortedArray);
 		ARRAY_TYPE range(int pos = 0, int count = -1) const noexcept { return ARRAY_TYPE(*this, pos, count); }
 		ARRAY_TYPE* nrange(int pos = 0, int count = -1) const noexcept { return new ARRAY_TYPE(*this, pos, count); }
 		ARRAY_TYPE substr(int pos, int count) const noexcept { return ARRAY_TYPE(*this, pos, count); }
@@ -600,6 +598,41 @@ ARRAY_TEMPLATE class Array : public std::conditional_t<linkedClass, Linked, Base
 		virtual void copyFields(const void* a);
 		virtual void saveFields(ustring& buffer, int tab, LSArray* classes) const;
 		virtual bool loadFields(JSONData* data, LS2Array* classes);
+
+		template<typename Func> requires std::invocable<Func, T&> void forEach(Func&& func) 
+		{
+			for (int i = 0; i < _count; ++i)
+				func(_data[i]);   // T& - ссылка на элемент (для указателей это ссылка на указатель)
+		}
+
+		// Рекурсивный forEach: сначала рекурсивно обрабатывает детей (если у элемента есть forEachR),
+		// затем применяет func к текущему элементу, и в конце – к самому контейнеру,
+		// если T – указатель и this можно привести к T.
+		template<typename Func> requires std::invocable<Func, T&> void forEachR(Func&& func) 
+		{
+			// 1. Обработка детей (элементов)
+			for (int i = 0; i < _count; ++i) 
+			{
+				// Проверяем, есть ли у элемента метод forEachR, который можно вызвать с func
+				if constexpr (requires { _data[i].forEachR(std::forward<Func>(func)); })
+					// Если элемент – тип, имеющий forEachR, вызываем его рекурсивно
+					_data[i].forEachR(std::forward<Func>(func));
+				else if constexpr (requires { _data[i]->forEachR(std::forward<Func>(func)); })
+					// Если элемент – указатель на тип, имеющий forEachR, вызываем его рекурсивно
+					_data[i]->forEachR(std::forward<Func>(func));
+				// Иначе просто применяем func к элементу
+				else func(_data[i]);
+			}
+
+			// 2. Применение func к самому контейнеру (если возможно)
+			if constexpr (std::is_pointer_v<T>) 
+				// T – указатель (например, View*). Пытаемся привести this к типу T
+				if (auto* self = dynamic_cast<T>(this))
+					// self имеет тип T (например, View*). Передаём его в func как lvalue,
+					// чтобы func получил T& (ссылку на указатель)
+					func(self);
+			// Если T не указатель, то контейнер не может быть приведён к T&, поэтому ничего не делаем.
+		}
 };
 
 typedef void* ClassCreate();
@@ -685,6 +718,7 @@ int name##Id = classArray.count();\
 class name: parent\
 {\
 public:\
+	static int classIdDef() { return name##Id; }\
 	virtual int classId() { return name##Id; }\
 	virtual void* createInstance() const { return new name(); }\
 	static name* classCreate() { return new name(); }\
@@ -695,6 +729,7 @@ int name##Id = classArray.count();\
 class name: parent1, parent2\
 {\
 public:\
+	static int classIdDef() { return name##Id; }\
 	virtual int classId() { return name##Id; }\
 	virtual void* createInstance() const { return new name(); }\
 	static name* classCreate() { return new name(); }\
@@ -941,51 +976,13 @@ bool Data::loadFields(JSONData* data, LS2Array* classes)
 	if (!loadInt(idx, data, "compare")) return false;
 	if (idx < 0 || idx >= compareArray.count()) _compare = nullptr; else _compare = (Compare*)(compareArray.at(idx).classCompare());
 
-	ustring* str = nullptr;
-	if (!loadString(str, data, "data", classes, true, false)) return false;
+	ustring* str = getStrByName(data, "data");
+	if (!str) return false;
 
 	Uint32* d = str->data();
 	int c = str->count();
 	length(c);
-	int j = 0;
-	for (int i = 0; i < c; i++)
-	{
-		Uint32 x = d[i];
-		if (x == '\\')
-		{
-			if (i + 5 >= c)
-			{
-				tagFree(str);
-				return false;
-			}
-			if (d[i + 1] == 'u' && d[i + 2] == '0' && d[i + 3] == '0')
-			{
-				Uint32 h = d[i + 4];
-				Uint32 l = d[i + 5];
-
-				h = (h <= '9') ? h - '0' : (h & 0xDF) - 'A' + 10;
-				l = (l <= '9') ? l - '0' : (l & 0xDF) - 'A' + 10;
-
-				if (h > 15 || l > 15)
-				{
-					tagFree(str);
-					return false;
-				}
-
-				_data[j++] = ((h << 4) | l);
-				i += 5;
-			}
-			else
-			{
-				tagFree(str);
-				return false;
-			}
-		}
-		else _data[j++] = x;
-	}
-	_count = j;
-	sysResize();
-	tagFree(str);
+	for (int i = 0; i < c; i++)	_data[i] = (char)d[i];
 	return true;
 }
 
@@ -1192,7 +1189,7 @@ ARRAY_TEMPLATE int ARRAY_TYPE::stdCompare(const T& a, const T& b)
 			if (!a && !b) return 0;
 			if (!b) return 1; 
 			if (!a) return -1;
-			return *a == *b ? 0 : *a > *b ? 1 : -1;
+			return *a == *b ? 0 : *a < *b ? -1 : 1;
 		}
 		else if constexpr (IsNamed<std::remove_pointer_t<T>>)
 		{
@@ -1207,24 +1204,12 @@ ARRAY_TEMPLATE int ARRAY_TYPE::stdCompare(const T& a, const T& b)
 		}
 		else return PCMP8(a, b);
 	}
-	else if constexpr (IsExistsCompare<T>)
-	{
-		if (!&a && !&b) return 0;
-		if (!&b) return 1;
-		if (!&a) return -1;
-		return a.compare(b);
-	}
-	else if constexpr (IsComparable<T>)
-	{
-		if (!&a && !&b) return 0;
-		if (!&b) return 1;
-		if (!&a) return -1;
-		return a == b ? 0 : a > b ? 1 : -1;
-	}
+	else if constexpr (IsExistsCompare<T>) { return a.compare(b); }
+	else if constexpr (IsComparable<T>) { return a == b ? 0 : a < b ? -1 : 1; }
 	else if constexpr (IsNamed<T>)
 	{
-		bool a_valid = &a && a.name();
-		bool b_valid = &b && b.name();
+		bool a_valid = a.name();
+		bool b_valid = b.name();
 
 		if (!a_valid && !b_valid) return 0;
 		if (!a_valid) return -1;
@@ -1232,41 +1217,11 @@ ARRAY_TEMPLATE int ARRAY_TYPE::stdCompare(const T& a, const T& b)
 
 		return a.name()->compare(*b.name());
 	}
-	else if constexpr (sizeof(T) == 1)
-	{
-		if (!&a && !&b) return 0;
-		if (!&b) return 1;
-		if (!&a) return -1;
-		return CMP1(a, b)
-	}
-	else if constexpr (sizeof(T) == 2)
-	{
-		if (!&a && !&b) return 0;
-		if (!&b) return 1;
-		if (!&a) return -1;
-		return CMP2(a, b)
-	}
-	else if constexpr (sizeof(T) == 4)
-	{
-		if (!&a && !&b) return 0;
-		if (!&b) return 1;
-		if (!&a) return -1;
-		return CMP4(a, b)
-	}
-	else if constexpr (sizeof(T) == 8)
-	{
-		if (!&a && !&b) return 0;
-		if (!&b) return 1;
-		if (!&a) return -1;
-		return CMP8(a, b)
-	}
-	else
-	{
-		if (!&a && !&b) return 0;
-		if (!&b) return 1;
-		if (!&a) return -1;
-		return memcmp(&a, &b, sizeof(T));
-	}
+	else if constexpr (sizeof(T) == 1) { return CMP1(a, b) }
+	else if constexpr (sizeof(T) == 2) { return CMP2(a, b) }
+	else if constexpr (sizeof(T) == 4) { return CMP4(a, b) }
+	else if constexpr (sizeof(T) == 8) { return CMP8(a, b) }
+	else { return memcmp(&a, &b, sizeof(T)); }
 }
 
 #pragma warning(push)
@@ -1389,7 +1344,6 @@ ARRAY_TEMPLATE ARRAY_TYPE& ARRAY_TYPE::reverse(int pos, int c) noexcept
 
 ARRAY_TEMPLATE bool ARRAY_TYPE::equalAt(const ARRAY_TYPE& x, int pos) const noexcept
 {
-	if (!&x) return false;
 	if (pos < 0) pos += _count;
 	if (pos < 0 || pos + x._count > _count) return false;
 	for (int i = pos; i < pos + x._count; i++) if (compareObj(_data[i], x._data[i - pos])) return false;
@@ -1398,7 +1352,6 @@ ARRAY_TEMPLATE bool ARRAY_TYPE::equalAt(const ARRAY_TYPE& x, int pos) const noex
 
 ARRAY_TEMPLATE int ARRAY_TYPE::compare(const ARRAY_TYPE& x) const noexcept
 {
-	if (!&x) return 1;
 	for (int i = 0, c = _count > x._count ? x._count : _count; i < c; i++)
 	{
 		int cmp = compareObj(_data[i], x._data[i]);
@@ -1834,6 +1787,26 @@ ARRAY_TEMPLATE void ARRAY_TYPE::xchgPtr(T& dest, T& src) noexcept
 	}
 }
 
+ARRAY_TEMPLATE void ARRAY_TYPE::xchgPtr(int i, int j) noexcept
+{
+	if (i != j)
+	{
+		if constexpr (IsSetable<T>)
+		{
+			T a = _data[i];
+			_data[i] = _data[j];
+			_data[j] = a;
+		}
+		else
+		{
+			T a{};
+			memcpy(&a, &data[i], sizeof(T));
+			memmove(&data[i], &data[j], sizeof(T));
+			memcpy(&data[j], &a, sizeof(T));
+		}
+	}
+}
+
 ARRAY_TEMPLATE void ARRAY_TYPE::fillPtr(T* ptr, int count) noexcept
 {
 	if constexpr (IsSetable<T>) for (int i = 0; i < count; i++)	ptr[i] = _fill;
@@ -1963,7 +1936,6 @@ ARRAY_TEMPLATE ARRAY_TYPE& ARRAY_TYPE::init(const ARRAY_TYPE& a, int pos, int co
 {
 	if (readOnly()) return *this;
 	clear();
-	if (!&a) return *this;
 	if (pos < 0) pos += a._count;
 	if (pos < 0 || pos > a._count) return *this; 
 	if (count < 0) count = a._count - pos + count + 1; 
@@ -1983,16 +1955,9 @@ ARRAY_TEMPLATE ARRAY_TYPE& ARRAY_TYPE::init(const ARRAY_TYPE& a, const ARRAY_TYP
 	_count = 0;
 	_size = 0;
 	int pos = 0;
-	if (&a)
-	{
-		insert(0, a._data, pos = a._count, dir);
-		readOnly(a.readOnly());
-	}
-	if (&b)
-	{
-		insert(pos, b._data, b._count, dir);
-		readOnly(a.readOnly() && b.readOnly());
-	}
+	insert(0, a._data, pos = a._count, dir);
+	insert(pos, b._data, b._count, dir);
+	readOnly(a.readOnly() && b.readOnly());
 	clearDataInternal(oldData, oldCount);
 	return *this;
 }
@@ -2129,7 +2094,6 @@ ARRAY_TEMPLATE int ARRAY_TYPE::remove(int pos, int count) noexcept
 ARRAY_TEMPLATE int ARRAY_TYPE::remove(const T& a, int dir) noexcept
 {
 	if (readOnly()) return 0;
-	if (!a) return -1;
 	int res = find(a, 0, _count - 1, dir);
 	if (res >= 0) remove(res, 1);
 	return res;
@@ -2137,7 +2101,6 @@ ARRAY_TEMPLATE int ARRAY_TYPE::remove(const T& a, int dir) noexcept
 
 ARRAY_TEMPLATE int ARRAY_TYPE::find(const T& a, int from, int to, int dir) const noexcept
 {
-	if (!&a) return -1;
 	if (from < 0) from += _count;
 	if (to < 0) to += _count;
 	if (from < 0) from = 0;
@@ -2172,7 +2135,6 @@ ARRAY_TEMPLATE int ARRAY_TYPE::findInternal(const T& a, int from, int to, int di
 
 ARRAY_TEMPLATE int ARRAY_TYPE::find(const ARRAY_TYPE& a, int pos, int count, int from, int to, int n, int dir) const noexcept
 {
-	if (!&a) return -1;
 	if (n <= 0) return -1;
 	if (count < 0) count += a._count + 1;
 	if (count < 0) return -1;
@@ -2225,9 +2187,8 @@ ARRAY_TEMPLATE int ARRAY_TYPE::findInternal(const T* ptr, int count, int from, i
 	return -1;
 }
 
-ARRAY_TEMPLATE int ARRAY_TYPE::indexSort(const T& value, int from, int to, int dir) noexcept requires(sortedArray)
+ARRAY_TEMPLATE int ARRAY_TYPE::indexSort(const T& value, int from, int to, int dir, Compare* cmpFirst) noexcept requires(sortedArray)
 {
-	if (!&value) return -1;
 	if (from < 0) from += _count;
 	if (to < 0) to += _count;
 	if (from < 0) from = 0;
@@ -2236,14 +2197,15 @@ ARRAY_TEMPLATE int ARRAY_TYPE::indexSort(const T& value, int from, int to, int d
 	return indexSortInternal(value, from, to, dir);
 }
 
-ARRAY_TEMPLATE int ARRAY_TYPE::indexSortInternal(const T& value, int from, int to, int dir) const noexcept requires(sortedArray)
+ARRAY_TEMPLATE int ARRAY_TYPE::indexSortInternal(const T& value, int from, int to, int dir, Compare* cmpFirst) const noexcept requires(sortedArray)
 {
 	int left = from;
 	int right = to;
+	Compare* cmpFunc = cmpFirst ? cmpFirst : _compare ? _compare : stdCompare;
 	while (left <= right)
 	{
 		int mid = left + ((right - left) >> 1);
-		int cmp = _compare ? (*_compare)(_data[mid], value) : stdCompare(_data[mid], value);
+		int cmp = cmpFunc(_data[mid], value);
 		if (!cmp)
 		{
 			if (dir && !_isOnlyUnique)
@@ -2253,7 +2215,7 @@ ARRAY_TEMPLATE int ARRAY_TYPE::indexSortInternal(const T& value, int from, int t
 					while (true)
 					{
 						if (++mid > to) return mid;
-						if (compareObj(_data[mid], value)) return mid;
+						if (cmpFunc(_data[mid], value)) return mid;
 					}
 				}
 				else
@@ -2261,7 +2223,7 @@ ARRAY_TEMPLATE int ARRAY_TYPE::indexSortInternal(const T& value, int from, int t
 					while (true)
 					{
 						if (--mid < from) return mid + 1;
-						if (compareObj(_data[mid], value)) return mid;
+						if (cmpFunc(_data[mid], value)) return mid;
 					}
 				}
 			}
@@ -2270,6 +2232,25 @@ ARRAY_TEMPLATE int ARRAY_TYPE::indexSortInternal(const T& value, int from, int t
 		if (_isAscending ? cmp < 0 : cmp > 0) left = mid + 1; else right = mid - 1;
 	}
 	return ~left;
+}
+
+ARRAY_TEMPLATE void ARRAY_TYPE::sysResize()
+{
+	if (_count <= 0)
+	{
+		clear();
+		return;
+	}
+
+	int size = newSize(_count), ds = size >> 4;
+	if (_size < size - (ds << 1) || _size > size + ds)
+	{
+		_size = size;
+		T* newData = new T[_size];
+		copyPtr(newData, _data, _count);
+		delete[] _data;
+		_data = newData;
+	}
 }
 
 // Вспомогательная функция для добавления hex-цифр
@@ -2438,7 +2419,6 @@ ARRAY_TEMPLATE void ARRAY_TYPE::saveFields(ustring& buffer, int tab, LSArray* cl
 	savePtr<T>(buffer, tab, _data, _count, classes);
 }
 
-Array<Linked*, false, false, true, false, false, false> _globalFill;
 ARRAY_TEMPLATE bool ARRAY_TYPE::loadFields(JSONData* data, LS2Array* classes)
 {
 	clear();
@@ -2449,7 +2429,12 @@ ARRAY_TEMPLATE bool ARRAY_TYPE::loadFields(JSONData* data, LS2Array* classes)
 		if (!loadClass<ustring*>(n, data, "name", classes)) return false; 
 		tagSet(&_name, n);
 	}
-	if constexpr (rootableClass) if (!loadClass<T>(_root, data, "root", classes)) return false;
+	if constexpr (rootableClass)
+	{
+		T r;
+		if (!loadClass<T>(r, data, "root", classes)) return false;
+		_root = r;
+	}
 	if constexpr (sortedArray)
 	{
 		if (!loadBool(_isSorting, data, "isSorting")) return false;
@@ -2496,23 +2481,3 @@ ARRAY_TEMPLATE bool ARRAY_TYPE::loadFields(JSONData* data, LS2Array* classes)
 	return true;
 }
 
-ARRAY_TEMPLATE void ARRAY_TYPE::sysResize()
-{
-	if (_count <= 0)
-	{
-		clear();
-		return;
-	}
-
-	int size = newSize(_count), ds = size >> 4;
-	if (_size < size - (ds << 1) || _size > size + ds)
-	{
-		_size = size;
-		T* newData = new T[_size];
-		copyPtr(newData, _data, _count);
-		delete[] _data;
-		_data = newData;
-	}
-}
-
-#endif

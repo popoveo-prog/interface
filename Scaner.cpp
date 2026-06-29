@@ -12,6 +12,7 @@ double round(double value, int decimalPlaces, bool makeRound)
 ustring numberFormat(double value, int radix, bool normalMode, int afterCount, double min, double max)
 {
 	value = std::min(std::max(value, min), max);
+	if (std::abs(value) >= 1E9 || std::abs(value) < 1E-9) normalMode = true;
 	ustring s;
 	bool sign = false;
 	if (value < 0)
@@ -727,6 +728,8 @@ NumRetVal Scaner::scanNumber(bool canFirstSlash)
 {
 	if (_pos >= _text_len) return NumRetVal(false, 0);
 	
+	int beg = _pos;
+
 	Uint32 ch = _text_data[_pos];
 	bool isChar = ch == '\\' && canFirstSlash;
 	
@@ -866,11 +869,12 @@ NumRetVal Scaner::scanNumber(bool canFirstSlash)
 		if (createLexems())
 		{
 			Lexem* l = new Lexem;
-			// Восстанавливаем строковое представление
-			ustring* s = new ustring;
-			// Создаем представление числа (упрощенная версия)
-			s->init(numberFormat(val, 10, false, 6, -1e308, 1e308));
-			l->name(s);
+			if (val > 999999999)
+			{
+				int i = 10;
+			}
+			numberFormat(val, 10, false, 6, -1e308, 1e308);
+			l->name(_text->nsubstr(pos, _pos - beg));
 			l->type(ltNumber);
 			l->pos(pos);
 			l->str(str);
@@ -1123,7 +1127,6 @@ bool Scaner::scan()
 	str(1);
 	row(1);
 	bool ii = ignoreErrors();
-	
 	try
 	{
 		while (_pos < _text_len)

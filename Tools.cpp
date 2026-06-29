@@ -1,6 +1,4 @@
-﻿#include "Tools.hpp"
-#ifndef Tools_cpp
-#define Tools_cpp
+﻿#pragma once
 
 #include <filesystem>
 #include <string>
@@ -23,7 +21,6 @@
 #include <shlwapi.h>
 #include <aclapi.h>
 #include <vector>
-#include "stb_image.h"
 
 #pragma comment(lib, "shlwapi.lib")   // для PathFindFileNameW, PathFindExtensionW
 #pragma comment(lib, "advapi32.lib")  // для GetNamedSecurityInfoW, LookupAccountSidW
@@ -184,13 +181,6 @@ static ustring* nreplaceAll(ustring& text, const ustring& old_substring, const u
 	return result;
 }
 
-static ustring* newustring(const char* ch)
-{
-	ustring* s = new ustring(ch);
-	s->addLink();
-	return s;
-}
-
 //-----------------------------------------------------------------------------------
 
 HistoryOper* HistoryOper::clone() const
@@ -216,7 +206,7 @@ bool HistoryOper::loadFields(JSONData* data, LS2Array* classes)
 {
 	if (!loadInt((int&)_type, data, "type")) return false;
 	if (!loadInt(_pos, data, "pos")) return false;
-	ustring* a, * b;
+	ustring *a, *b;
 	if (!loadClass<ustring*>(b, data, "before", classes)) return false;
 	if (!loadClass<ustring*>(a, data, "after", classes)) return false;
 	tagSet(&_before, b);
@@ -298,19 +288,14 @@ void Lines::fillPtr(ustring** ptr, int count) noexcept
 	}
 }
 
-//ustring Lines::join(const ustring& d)
-//{
-//	ustring res;
-//	for (int i = 0; i < _count; i++) res += (i ? d : sEmpty) + *at(i);
-//	return res;
-//}
-//
-//ustring* Lines::njoin(const ustring& d)
-//{
-//	ustring* res = new ustring;
-//	for (int i = 0; i < _count; i++) *res += (i ? d : sEmpty) + *at(i);
-//	return res;
-//}
+Lines::Lines(const Lines* l)
+{
+	if (l)
+	{
+		for (int i = 0, c = l->count(); i < c; i++)
+			add(l->at(i)->clone());
+	}
+}
 
 ustring Lines::join(const ustring& d)
 {
@@ -429,7 +414,7 @@ ustring* Lines::njoin(const ustring& d)
 	return res;
 }
 
-void Lines::split(ustring* s, const ustring& d)
+void Lines::split(const ustring* s, const ustring& d)
 {
 	if (!s) return;
 
@@ -670,7 +655,7 @@ ustring Lines::blockGet(Vector2I from, Vector2I to, bool square)
 			res += (i < _count ? *_data[i] : sEmpty);
 		}
 		res += sEOLn;
-		ustring a = (to.y < _count ? _data[to.y] : &sEmpty)->substr(0, to.x);
+		ustring a = (to.y < _count ? _data[to.y] : &sEmpty)->substr(0, to.x + 1);
 		res += a;
 	}
 	return res;
@@ -1080,12 +1065,12 @@ void replaceTab(ustring* ustr)
 }
 void replaceTab(ustring& ustr) { replaceTab(&ustr); }
 
-bool isDir(const ustring& path)
-{
-	if (path == "") return true;
-	std::filesystem::path dir = utf8ToWide(path.utf8());
-	return std::filesystem::is_directory(dir);
-}
+//bool isDir(const ustring& path)
+//{
+//	if (path == "") return true;
+//	std::filesystem::path dir = utf8ToWide(path.utf8());
+//	return std::filesystem::is_directory(dir);
+//}
 
 void setDir(const ustring& path)
 {
@@ -1164,8 +1149,46 @@ ustring getLastPartWithExtension(const ustring& fullPath)
 	return ustring((const char*)last.u8string().c_str());
 }
 
+bool isSystem(const ustring& path)
+{
+	std::wstring wpath = utf8ToWide(path.utf8());
+	DWORD attributes = GetFileAttributesW(wpath.c_str());
+	return (attributes != INVALID_FILE_ATTRIBUTES) && 
+		(attributes & FILE_ATTRIBUTE_SYSTEM) != 0;
+}
+
+bool isHidden(const ustring& path)
+{
+	std::wstring wpath = utf8ToWide(path.utf8());
+	DWORD attributes = GetFileAttributesW(wpath.c_str());
+	return (attributes != INVALID_FILE_ATTRIBUTES) &&
+		(attributes & FILE_ATTRIBUTE_HIDDEN);
+}
+
+bool isReadOnly(const ustring& path)
+{
+	std::wstring wpath = utf8ToWide(path.utf8());
+	DWORD attributes = GetFileAttributesW(wpath.c_str());
+	return (attributes != INVALID_FILE_ATTRIBUTES) &&
+		(attributes & FILE_ATTRIBUTE_READONLY);
+}
+
+bool isDir(const ustring& path)
+{
+	std::wstring wpath = utf8ToWide(path.utf8());
+	DWORD attributes = GetFileAttributesW(wpath.c_str());
+	return (attributes != INVALID_FILE_ATTRIBUTES) &&
+		(attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 bool addFilesFromDirectory(const ustring& dirName, Lines& l)
 {
+	if (dirName == "*")
+	{
+		getReadyDrives(l);
+		return true;
+	}
+
 	std::string utf8Path = dirName.utf8();
 
 	// Убираем завершающий слеш
@@ -1210,22 +1233,19 @@ bool addFilesFromDirectory(const ustring& dirName, Lines& l)
 	{
 		if (wcscmp(fileInfo.name, L".") != 0 && wcscmp(fileInfo.name, L"..") != 0) 
 		{
-			//if (!(fileInfo.attrib & _A_SUBDIR)) 
-			//{
-				std::wstring fullPathW = //widePath + L"\\" + 
-					fileInfo.name;
+			std::wstring fullPathW = //widePath + L"\\" + 
+				fileInfo.name;
 
-				// Конвертируем обратно в UTF-8
-				int utf8Size = WideCharToMultiByte(CP_UTF8, 0, fullPathW.c_str(), -1, NULL, 0, NULL, NULL);
-				if (utf8Size > 0) 
-				{
-					std::string fullPath(utf8Size, '\0');
-					WideCharToMultiByte(CP_UTF8, 0, fullPathW.c_str(), -1, &fullPath[0], utf8Size, NULL, NULL);
-					fullPath.pop_back();
+			// Конвертируем обратно в UTF-8
+			int utf8Size = WideCharToMultiByte(CP_UTF8, 0, fullPathW.c_str(), -1, NULL, 0, NULL, NULL);
+			if (utf8Size > 0) 
+			{
+				std::string fullPath(utf8Size, '\0');
+				WideCharToMultiByte(CP_UTF8, 0, fullPathW.c_str(), -1, &fullPath[0], utf8Size, NULL, NULL);
+				fullPath.pop_back();
 
-					l.add(new ustring(fullPath));
-				}
-			//}
+				l.add(new ustring(fullPath));
+			}
 		}
 	} 
 	while (_wfindnext(handle, &fileInfo) == 0);
@@ -1236,7 +1256,7 @@ bool addFilesFromDirectory(const ustring& dirName, Lines& l)
 
 ustring fileRename(const ustring& src, const ustring& dst, bool replaceSpecial = false)
 {
-	if (src.lowerTo() == dst.lowerTo()) return src;
+	if (src == dst) return src;
 
 	ustring target = dst;
 
@@ -2124,6 +2144,13 @@ template<class T> bool loadPtr(void* ptr, int count, JSONData* data, const char*
 	return true;
 }
 
+ustring* getStrByName(JSONData* data, const char* name) 
+{ 
+	JSONField* f = data->at("data");
+	if (!f || f->value.type != tString) return nullptr;
+	return f->value.str; 
+}
+
 void trimRam() {
 	HANDLE hProcess = GetCurrentProcess();
 
@@ -2468,11 +2495,15 @@ static void addAudioInfo(const std::string& utf8Path, Lines* result)
 
 	if (!bitrate.empty())
 	{
-		int br = atoi(bitrate.c_str());
-		if (br >= 1000)
-			result->add(new ustring("  Bitrate: " + ustring(std::to_string(br / 1000) + "." + std::to_string((br % 1000) / 100) + " Mbps")));
-		else
+		// Очищаем строку
+		std::string cleanBitrate = bitrate;
+		cleanBitrate.erase(std::remove_if(cleanBitrate.begin(), cleanBitrate.end(),
+			[](char c) { return !std::isdigit(c); }), cleanBitrate.end());
+
+		if (!cleanBitrate.empty()) {
+			long long br = std::stoll(cleanBitrate) / 1000;
 			result->add(new ustring("  Bitrate: " + ustring(std::to_string(br) + " kbps")));
+		}
 	}
 
 	if (!format_name.empty()) result->add(new ustring("  Container: " + ustring(format_name)));
@@ -2543,54 +2574,69 @@ static void addVideoInfo(const std::string& utf8Path, Lines* result)
 
 	if (output.empty()) return;
 
-	// Функция для поиска значения ключа с игнорированием пробелов
-	auto findValueFlex = [](const std::string& data, const std::string& key) -> std::string {
-		// Ищем ключ (учитываем возможность пробелов после ключа)
-		// Ищем: "key" или "key" : значение
+	// Функция для поиска значения в конкретном блоке
+	auto findValueInBlock = [](const std::string& block, const std::string& key) -> std::string {
 		std::string searchPattern = "\"" + key + "\"";
-		size_t keyPos = data.find(searchPattern);
+		size_t keyPos = block.find(searchPattern);
 		if (keyPos == std::string::npos) return "";
 
-		// После ключа ищем ':'
-		size_t colonPos = data.find(':', keyPos + searchPattern.length());
+		size_t colonPos = block.find(':', keyPos + searchPattern.length());
 		if (colonPos == std::string::npos) return "";
 
-		// Пропускаем пробелы и табуляции
 		size_t valuePos = colonPos + 1;
-		while (valuePos < data.size() && (data[valuePos] == ' ' || data[valuePos] == '\t'))
+		while (valuePos < block.size() && (block[valuePos] == ' ' || block[valuePos] == '\t'))
 			valuePos++;
 
-		if (valuePos >= data.size()) return "";
+		if (valuePos >= block.size()) return "";
 
-		// Определяем тип значения
-		if (data[valuePos] == '"')
-		{
-			// Строковое значение
+		if (block[valuePos] == '"') {
 			valuePos++;
-			size_t endPos = data.find('"', valuePos);
+			size_t endPos = block.find('"', valuePos);
 			if (endPos == std::string::npos) return "";
-			return data.substr(valuePos, endPos - valuePos);
+			return block.substr(valuePos, endPos - valuePos);
 		}
-		else
-		{
-			// Числовое значение или true/false/null
+		else {
 			size_t endPos = valuePos;
-			while (endPos < data.size() && data[endPos] != ',' && data[endPos] != '}' && data[endPos] != ' ' && data[endPos] != '\t' && data[endPos] != '\n')
+			while (endPos < block.size() && block[endPos] != ',' && block[endPos] != '}' &&
+				block[endPos] != ' ' && block[endPos] != '\t' && block[endPos] != '\n')
 				endPos++;
-			return data.substr(valuePos, endPos - valuePos);
+			return block.substr(valuePos, endPos - valuePos);
 		}
 		};
 
-	// Из format
-	std::string duration = findValueFlex(output, "duration");
-	std::string bitrate = findValueFlex(output, "bit_rate");
-	std::string format_name = findValueFlex(output, "format_name");
+	// === НАХОДИМ СЕКЦИЮ "format" ===
+	size_t formatPos = output.find("\"format\"");
+	if (formatPos == std::string::npos) return;
 
-	// Поиск видеопотока
+	// Находим начало объекта format
+	size_t formatStart = output.find("{", formatPos);
+	if (formatStart == std::string::npos) return;
+
+	// Находим конец объекта format (считаем скобки)
+	int depth = 0;
+	size_t formatEnd = formatStart;
+	for (size_t i = formatStart; i < output.size(); i++) {
+		if (output[i] == '{') depth++;
+		else if (output[i] == '}') {
+			depth--;
+			if (depth == 0) {
+				formatEnd = i;
+				break;
+			}
+		}
+	}
+
+	std::string formatBlock = output.substr(formatStart, formatEnd - formatStart + 1);
+
+	// === БЕРЕМ ДАННЫЕ ИЗ СЕКЦИИ "format" ===
+	std::string duration = findValueInBlock(formatBlock, "duration");
+	std::string bitrate = findValueInBlock(formatBlock, "bit_rate");
+	std::string format_name = findValueInBlock(formatBlock, "format_name");
+
+	// === ПОИСК ВИДЕОПОТОКА ===
 	std::string codec, width, height, fps, field_order, pix_fmt, color_range,
 		bits_per_raw_sample, profile, bit_depth, avg_frame_rate;
 
-	// Ищем массив streams
 	size_t streamsPos = output.find("\"streams\"");
 	if (streamsPos != std::string::npos)
 	{
@@ -2598,7 +2644,7 @@ static void addVideoInfo(const std::string& utf8Path, Lines* result)
 		if (arrayStart != std::string::npos)
 		{
 			size_t pos = arrayStart;
-			int depth = 0;
+			int depth2 = 0;
 			size_t streamStart = 0;
 			bool inStream = false;
 
@@ -2606,34 +2652,31 @@ static void addVideoInfo(const std::string& utf8Path, Lines* result)
 			{
 				if (output[i] == '{')
 				{
-					if (depth == 0) streamStart = i;
-					depth++;
+					if (depth2 == 0) streamStart = i;
+					depth2++;
 					inStream = true;
 				}
 				else if (output[i] == '}')
 				{
-					depth--;
-					if (depth == 0 && inStream)
+					depth2--;
+					if (depth2 == 0 && inStream)
 					{
-						// Нашли один поток
 						std::string streamBlock = output.substr(streamStart, i - streamStart + 1);
-
-						// Проверяем тип потока (с гибким поиском)
-						std::string codecType = findValueFlex(streamBlock, "codec_type");
+						std::string codecType = findValueInBlock(streamBlock, "codec_type");
 
 						if (codecType == "video")
 						{
-							codec = findValueFlex(streamBlock, "codec_name");
-							width = findValueFlex(streamBlock, "width");
-							height = findValueFlex(streamBlock, "height");
-							field_order = findValueFlex(streamBlock, "field_order");
-							pix_fmt = findValueFlex(streamBlock, "pix_fmt");
-							color_range = findValueFlex(streamBlock, "color_range");
-							bits_per_raw_sample = findValueFlex(streamBlock, "bits_per_raw_sample");
-							profile = findValueFlex(streamBlock, "profile");
-							bit_depth = findValueFlex(streamBlock, "bit_depth");
-							fps = findValueFlex(streamBlock, "r_frame_rate");
-							avg_frame_rate = findValueFlex(streamBlock, "avg_frame_rate");
+							codec = findValueInBlock(streamBlock, "codec_name");
+							width = findValueInBlock(streamBlock, "width");
+							height = findValueInBlock(streamBlock, "height");
+							field_order = findValueInBlock(streamBlock, "field_order");
+							pix_fmt = findValueInBlock(streamBlock, "pix_fmt");
+							color_range = findValueInBlock(streamBlock, "color_range");
+							bits_per_raw_sample = findValueInBlock(streamBlock, "bits_per_raw_sample");
+							profile = findValueInBlock(streamBlock, "profile");
+							bit_depth = findValueInBlock(streamBlock, "bit_depth");
+							fps = findValueInBlock(streamBlock, "r_frame_rate");
+							avg_frame_rate = findValueInBlock(streamBlock, "avg_frame_rate");
 							break;
 						}
 						inStream = false;
@@ -2655,7 +2698,7 @@ static void addVideoInfo(const std::string& utf8Path, Lines* result)
 		}
 	}
 
-	// Формирование вывода
+	// === ФОРМИРОВАНИЕ ВЫВОДА ===
 	result->add(new ustring("--- Video Info ---"));
 
 	if (!duration.empty())
@@ -2708,10 +2751,22 @@ static void addVideoInfo(const std::string& utf8Path, Lines* result)
 	if (!profile.empty() && profile != "unknown")
 		result->add(new ustring("  Profile: " + ustring(profile)));
 	if (!format_name.empty()) result->add(new ustring("  Container: " + ustring(format_name)));
+
+	// === ВЫВОД БИТРЕЙТА ИЗ СЕКЦИИ FORMAT ===
 	if (!bitrate.empty())
 	{
-		int br = atoi(bitrate.c_str()) / 1000;
-		result->add(new ustring("  Bitrate: " + ustring(std::to_string(br) + " kbps")));
+		// Очищаем строку от мусора
+		std::string cleanBitrate;
+		for (char c : bitrate) {
+			if (std::isdigit(static_cast<unsigned char>(c))) {
+				cleanBitrate += c;
+			}
+		}
+
+		if (!cleanBitrate.empty()) {
+			long long br = std::stoll(cleanBitrate) / 1000; // Переводим в кбит/с
+			result->add(new ustring("  Bitrate: " + ustring(std::to_string(br) + " kbps")));
+		}
 	}
 }
 
@@ -2766,7 +2821,7 @@ static void addExecutableInfo(const std::wstring& wpath, Lines* result)
 		if (verSize > 0)
 		{
 			std::vector<BYTE> verData(verSize);
-			if (GetFileVersionInfoW(wpath.c_str(), verHandle, verSize, verData.data()))
+			if (GetFileVersionInfoW(wpath.c_str(), 0, verSize, verData.data()))
 			{
 				VS_FIXEDFILEINFO* pFileInfo = nullptr;
 				UINT puLenFileInfo = 0;
@@ -2961,4 +3016,95 @@ Lines* getExtendedFileInfo(const ustring& filePath)
 	return result;
 }
 
-#endif Tools_cpp
+unsigned char* getRGBAIcon16x16(const ustring& file, int* outWidth, int* outHeight)
+{
+	string spath = file.utf8();
+	int wlen = MultiByteToWideChar(CP_UTF8, 0, spath.c_str(), -1, NULL, 0);
+	std::wstring wpath(wlen, L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, spath.c_str(), -1, &wpath[0], wlen);
+	const wchar_t* path = wpath.c_str();
+
+	SHFILEINFOW fileInfo = { 0 };
+
+	// Запрашиваем МАЛЕНЬКУЮ иконку (16x16)
+	UINT flags = SHGFI_ICON | SHGFI_SMALLICON;
+
+	DWORD attribs = FILE_ATTRIBUTE_NORMAL;
+	if (GetFileAttributesW(path) & FILE_ATTRIBUTE_DIRECTORY)
+	{
+		attribs = FILE_ATTRIBUTE_DIRECTORY;
+		flags |= SHGFI_ADDOVERLAYS;
+	}
+
+	SHGetFileInfoW(path, attribs, &fileInfo, sizeof(fileInfo), flags);
+	HICON hIcon = fileInfo.hIcon;
+
+	if (!hIcon) return nullptr;
+
+	// Принудительно устанавливаем размер 16x16
+	int width = 16;
+	int height = 16;
+	*outWidth = width;
+	*outHeight = height;
+
+	// Получаем информацию об иконке
+	ICONINFO iconInfo = { 0 };
+	if (!GetIconInfo(hIcon, &iconInfo))
+	{
+		DestroyIcon(hIcon);
+		return nullptr;
+	}
+
+	// Создаём 32-битный битмап для ARGB
+	HDC hdc = GetDC(NULL);
+	HDC hdcMem = CreateCompatibleDC(hdc);
+
+	BITMAPINFO bmi = { 0 };
+	bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bmi.bmiHeader.biWidth = width;
+	bmi.bmiHeader.biHeight = -height;
+	bmi.bmiHeader.biPlanes = 1;
+	bmi.bmiHeader.biBitCount = 32;
+	bmi.bmiHeader.biCompression = BI_RGB;
+
+	unsigned char* pixels = new unsigned char[width * height * 4];
+	unsigned char* bits = nullptr;
+	HBITMAP hBitmap32 = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, (void**)&bits, NULL, 0);
+
+	if (!hBitmap32 || !bits)
+	{
+		delete[] pixels;
+		DeleteDC(hdcMem);
+		ReleaseDC(NULL, hdc);
+		DeleteObject(iconInfo.hbmMask);
+		if (iconInfo.hbmColor) DeleteObject(iconInfo.hbmColor);
+		DestroyIcon(hIcon);
+		return nullptr;
+	}
+
+	// Рисуем иконку в 32-битный битмап с нужным размером
+	HBITMAP hOldBmp = (HBITMAP)SelectObject(hdcMem, hBitmap32);
+
+	// Заливаем прозрачным
+	RECT rect = { 0, 0, width, height };
+	HBRUSH brush = CreateSolidBrush(RGB(0, 0, 0));
+	FillRect(hdcMem, &rect, brush);
+	DeleteObject(brush);
+
+	// Рисуем иконку, принудительно масштабируя до 16x16
+	DrawIconEx(hdcMem, 0, 0, hIcon, width, height, 0, NULL, DI_NORMAL);
+
+	// Копируем пиксели
+	memcpy(pixels, bits, width * height * 4);
+
+	// Очистка
+	SelectObject(hdcMem, hOldBmp);
+	DeleteDC(hdcMem);
+	ReleaseDC(NULL, hdc);
+	DeleteObject(hBitmap32);
+	DeleteObject(iconInfo.hbmMask);
+	if (iconInfo.hbmColor) DeleteObject(iconInfo.hbmColor);
+	DestroyIcon(hIcon);
+
+	return pixels;
+}

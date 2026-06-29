@@ -127,7 +127,7 @@
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdclatest</LanguageStandard_C>
-      <AdditionalIncludeDirectories>V:\Work\C++\Inter1\OpenGL\freetype\config;V:\Work\C++\Inter1\OpenGL\freetype;V:\Work\C++\Inter1\OpenGL;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>U:\Work\C++\Inter1\OpenGL\freetype\config;U:\Work\C++\Inter1\OpenGL\freetype;U:\Work\C++\Inter1\OpenGL;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
     </ClCompile>
     <Link>

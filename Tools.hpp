@@ -1,5 +1,4 @@
-﻿#ifndef Tools_hpp
-#define Tools_hpp
+﻿#pragma once
 
 #include <string>
 #include <cstdint>
@@ -109,6 +108,9 @@ struct RGBAColor
 
 	RGBAColor& operator = (const RGBAColor& a) { init(a); return *this; }
 	RGBAColor& operator = (int a) { init(a); return *this; }
+
+	RGBAColor& operator *= (float k) { r = (byte)(r * k); g = (byte)(g * k); b = (byte)(b * k); return *this; }
+	RGBAColor operator * (float k) { return RGBAColor((byte)(r * k), (byte)(g * k), (byte)(b * k), a); }
 
 	friend bool operator == (const RGBAColor& a, const RGBAColor& b) { return a.isEqual(b); }
 	friend bool operator != (const RGBAColor& a, const RGBAColor& b) { return !a.isEqual(b); }
@@ -670,11 +672,13 @@ template<class T> bool loadClass(T& value, JSONData* data, const char* name, LS2
 template<class T> bool loadClass(T& obj, ustring* buffer);
 template<class T> bool loadPtr(void* ptr, int count, JSONData* data, const char* name, LS2Array* classes);
 template<class T> bool loadClassFromFile(T& res, const ustring& path);
+ustring* getStrByName(JSONData* data, const char* name);
 
 #include "Dim.hpp"
+#include "ImageData.hpp"
 #define pustring ustring*
 
-constexpr int BitArrayCount = 8;
+constexpr int BitArrayCount = 16;
 
 class BitArray : public Linked
 {
@@ -685,15 +689,15 @@ public:
 	BitArray(const BitArray& x) { if (this != &x) memcpy(_data, x._data, sizeof(_data)); }
 	inline void set(int index, bool value)
 	{
-		int el = index >> 5;
-		int bit = index & 31;
+		Uint32 el = (Uint32)index >> (Uint32)5;
+		Uint32 bit = (Uint32)index & (Uint32)31;
 		if (value) _data[el] |= ((Uint32)1 << bit);
 		else _data[el] &= ~((Uint32)1 << bit);
 	}
 	inline bool get(int index) const
 	{
-		int el = index >> 5;
-		int bit = index & 31;
+		Uint32 el = (Uint32)index >> (Uint32)5;
+		Uint32 bit = (Uint32)index & (Uint32)31;
 		return (_data[el] & ((Uint32)1 << bit)) ? true : false;
 	}
 	virtual void saveFields(ustring& buffer, int tab, LSArray* classes) const override { saveUIntArray(buffer, tab, (Uint32*)_data, BitArrayCount, "data"); }
@@ -937,12 +941,13 @@ END(History)
 BEGIN(Lines, public TextLines)
 public:
 	CONSTR(Lines, TextLines)
-	Lines(const Lines* l) { if (l) for (int i = 0; i < l->count(); i++) add(l->at(i)->clone()); }
+	Lines(const Lines* l);
 public:
 	VPROPLD(History*, history, nullptr)
 public:
-	Lines(ustring* s) { split(s, sEOLn); }
-	Lines(const ustring& s) { split((ustring*)&s, sEOLn); }
+	Lines(const char* s) { split(s, sEOLn); }
+	Lines(const ustring* s) { split(s, sEOLn); }
+	Lines(const ustring& s) { split(&s, sEOLn); }
 	Lines(std::initializer_list<const char*> init)
 	{
 		constructor();
@@ -971,7 +976,12 @@ public:
 	void addCopy(ustring* s) { add(new ustring(*s)); }
 	void addCopy(const ustring& s) { add(new ustring(s)); }
 
-	virtual void split(ustring* s, const ustring& d);
+	virtual void split(const ustring* s, const ustring& d);
+	virtual void split(const char* s, const ustring& d)
+	{
+		ustring a(s);
+		split(&a, sEOLn);
+	}
 	virtual ustring join(const ustring& d);
 	virtual ustring* njoin(const ustring& d);
 	virtual bool contains(const ustring& s);
@@ -1010,5 +1020,3 @@ END(Lines)
 #include "Scaner.hpp"
 #include "JSON.cpp"
 #include "Tools.cpp"
-
-#endif
